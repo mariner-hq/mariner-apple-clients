@@ -109,6 +109,7 @@ struct MacLibraryInlineErrorView: View {
     @MarinerStrings private var strings
     let message: String
     var retryTitle: String?
+    var retryFocus: FocusState<Bool>.Binding?
     let retry: () -> Void
     @Environment(\.marinerLayout) private var layout
 
@@ -118,8 +119,19 @@ struct MacLibraryInlineErrorView: View {
                 .font(MarinerTypography.footnote)
                 .foregroundStyle(MarinerPalette.error)
                 .fixedSize(horizontal: false, vertical: true)
-            Button(retryTitle ?? strings.common.tryAgain, action: retry)
+            let button = Button(retryTitle ?? strings.common.tryAgain, action: retry)
                 .buttonStyle(MacLibrarySecondaryButtonStyle())
+            if let retryFocus {
+                button
+                    .focusable(interactions: [.activate, .edit])
+                    .focused(retryFocus)
+                    .onKeyPress(keys: [.space, .return], phases: .down) { _ in
+                        retry()
+                        return .handled
+                    }
+            } else {
+                button
+            }
         }
         .padding(layout.density.cardPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -184,7 +196,10 @@ struct MacLibraryProgressLine: View {
 /// eager stacks. Recheck a short page without resetting row identity or focus.
 struct MacLibraryPageFooter: View {
     @MarinerStrings private var strings
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
     let state: PageFooter
+    var retryFocus: FocusState<Bool>.Binding?
     let action: () -> Void
 
     var body: some View {
@@ -193,7 +208,13 @@ struct MacLibraryPageFooter: View {
             EmptyView()
         case let .automatic(boundary, isLoading):
             ZStack {
-                Color.clear.accessibilityHidden(true)
+                if !isLoading && (voiceOver || switchControl) {
+                    Color.clear.accessibilityRepresentation {
+                        Button(strings.common.loadMore, action: action)
+                    }
+                } else {
+                    Color.clear.accessibilityHidden(true)
+                }
                 if isLoading {
                     HStack {
                         ProgressView().accessibilityHidden(true)
@@ -218,7 +239,17 @@ struct MacLibraryPageFooter: View {
     }
 
     private func fallback(_ message: String) -> some View {
-        MacLibraryInlineErrorView(message: message, retryTitle: strings.common.loadMore, retry: action)
+        MacLibraryInlineErrorView(
+            message: message,
+            retryTitle: strings.common.loadMore,
+            retryFocus: retryFocus,
+            retry: action
+        )
+        .onAppear {
+            if voiceOver {
+                AccessibilityNotification.Announcement("\(message) \(strings.common.loadMore)").post()
+            }
+        }
     }
 }
 

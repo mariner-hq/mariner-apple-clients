@@ -148,7 +148,9 @@ struct MacCollectionDetailView: View {
             }
         }
         .task {
-            await load()
+            await MacCollectionSessionGate.ifCurrent(session, in: sessionStore) {
+                await browse.loadIfNeeded(client: session.client)
+            }
         }
         .task(id: filterLookupKey) {
             await loadFilterLookups()
@@ -159,7 +161,7 @@ struct MacCollectionDetailView: View {
         .onReceive(NotificationCenter.default.publisher(for: .macCollectionsDidChange)) { _ in
             reload()
         }
-        .onChange(of: browse.authExpired) { _, expired in
+        .onChange(of: browse.authExpired, initial: true) { _, expired in
             if expired {
                 MacCollectionSessionGate.handleExpiry(for: session, in: sessionStore)
             }

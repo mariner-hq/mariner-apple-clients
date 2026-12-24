@@ -244,6 +244,7 @@ struct MacLibraryShell: View {
                 .zIndex(1)
             }
         }
+        .modifier(FavoriteChanges(client: session.client))
         .environment(partyDiscovery)
         .environment(devices)
         .environment(\.macPartyEnabled, partyEnabled)

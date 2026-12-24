@@ -61,6 +61,88 @@ private func macBrowseAccentEdgeProfile(_ image: CGImage) throws -> MacBrowseAcc
 @Suite("Mac browse rendering smoke", .serialized)
 @MainActor
 struct MacBrowseRenderingTests {
+    @Test("Down past the last result loads without losing focus, and retry returns to the row")
+    func keyboardPaging() async throws {
+        let client = MarinerClient(baseURL: try #require(URL(string: "http://mariner.test:7797")))
+        let rows = sampleRows()
+        let first = rows[0].data.accessibilityLabel
+        let second = rows[1].data.accessibilityLabel
+        let retry = AppStrings.english.common.loadMore
+        let model = KeyboardPageFixture()
+        let root = KeyboardPageView(model: model, rows: rows, client: client)
+            .marinerThemeContext(.marinerDark)
+            .environment(\.locale, Locale(identifier: "en"))
+        let host = MacPartyHost(root: root, size: CGSize(width: 720, height: 440), acceptsKeyboard: true)
+        defer { host.tearDown() }
+        try await host.settle()
+        #expect(model.requests == 0)
+        // A rearmed boundary (for example after transport cancellation)
+        // below the viewport must wait for scrolling or a forward key.
+        model.footer = .automatic(UUID(), isLoading: false)
+        try await host.settle()
+        #expect(model.requests == 0)
+        try #require(host.focus(label: first))
+        try await macPartyWait("first browse row focused") { host.isFocused(label: first) }
+        try await host.settle()
+        #expect(model.requests == 0)
+        try host.sendKey("\u{F701}", code: 125)
+        try await macPartyWait("failed page retains the focused row") {
+            model.requests == 1 && host.isFocused(label: first) && host.accessibilitySnapshot().contains(retry)
+        }
+        try host.sendKey("\u{F701}", code: 125)
+        try await macPartyWait("down reaches retry") {
+            host.isFocused(label: retry) && !host.isFocused(label: first)
+        }
+        try host.sendKey(" ", code: 49)
+        try await macPartyWait("successful retry restores focus") {
+            model.requests == 2 && host.isFocused(label: first) && !host.accessibilitySnapshot().contains(retry)
+        }
+        try host.sendKey("\u{F701}", code: 125)
+        try await macPartyWait("next row is keyboard reachable") {
+            host.isFocused(label: second) && !host.isFocused(label: first)
+        }
+    }
+
+    private struct KeyboardPageView: View {
+        let model: KeyboardPageFixture
+        let rows: [MacBrowseRowModel]
+        let client: MarinerClient
+
+        var body: some View {
+            ScrollView {
+                VStack(spacing: 16) {
+                    Color.clear.frame(height: 340)
+                    MacBrowseResultsView(
+                        items: Array(rows.prefix(model.count)),
+                        isListView: true,
+                        client: client,
+                        onOpen: { _ in },
+                        pagination: .init(state: model.footer, load: model.request)
+                    )
+                }
+            }
+            .macBrowseKeyboardScrolling()
+        }
+    }
+
+    @Observable
+    @MainActor
+    fileprivate final class KeyboardPageFixture {
+        var requests = 0
+        var count = 1
+        var footer = PageFooter.automatic(UUID(), isLoading: false)
+
+        func request() {
+            requests += 1
+            if requests == 1 {
+                footer = .failed(AppStrings.english.errors.requestRejected)
+            } else {
+                count = 2
+                footer = .hidden
+            }
+        }
+    }
+
     private func sampleRows() -> [MacBrowseRowModel] {
         [
             MacBrowseRowModel(

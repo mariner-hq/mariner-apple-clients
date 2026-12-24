@@ -157,7 +157,7 @@ struct MacBrowseStoreView: View {
         }
         .task {
             guard sessionStore.isCurrent(client) else { return }
-            await store.load(client: client)
+            await store.loadIfNeeded(client: client)
         }
         .task(id: filterLookupKey) {
             await loadFilterLookups()
@@ -165,7 +165,7 @@ struct MacBrowseStoreView: View {
         .onChange(of: refreshRevision) { _, _ in
             reload()
         }
-        .onChange(of: store.authExpired) { _, expired in
+        .onChange(of: store.authExpired, initial: true) { _, expired in
             if expired, sessionStore.isCurrent(client) {
                 sessionStore.handleUnauthorized(for: client)
             }
@@ -264,16 +264,16 @@ struct MacBrowseStoreView: View {
                     items: store.items,
                     isListView: isListView,
                     client: client,
-                    onOpen: onOpen
+                    onOpen: onOpen,
+                    pagination: .init(state: store.pageFooter, load: loadMore)
                 )
-
-                MacLibraryPageFooter(state: store.pageFooter, action: loadMore)
             }
             .padding(.horizontal, layout.density.screenMargin)
             .padding(.vertical, layout.density.rowSpacing)
             .frame(maxWidth: .infinity, alignment: .leading)
             .macLibraryContentWidth()
         }
+        .macBrowseKeyboardScrolling()
         .scrollIndicators(.automatic)
     }
 

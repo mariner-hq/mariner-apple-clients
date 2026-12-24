@@ -227,6 +227,95 @@ struct MacDetailJourneyTests {
         }
     }
 
+    private struct FavoriteRoutes: View {
+        let session: SessionStore.Session
+        @Bindable var path: MacDetailPathModel
+
+        var body: some View {
+            NavigationStack(path: $path.path) {
+                MacFavoritesView(
+                    session: session,
+                    refreshRevision: 0,
+                    onOpen: { path.path.append($0) },
+                    onBrowseLibraries: {}
+                )
+                .navigationDestination(for: MacMediaTarget.self) { target in
+                    if case let .item(id) = target {
+                        MacItemDetailView(itemId: id, session: session, refreshRevision: 0)
+                    }
+                }
+            }
+            .modifier(FavoriteChanges(client: session.client))
+        }
+    }
+
+    @Test("Favorites retains appended rows on return and rollback, then refreshes after unfavorite")
+    func favoritesReturn() async throws {
+        let log = MacDetailRequestLog()
+        let browse = "/api/v1/browse/favorites"
+        let remove = "/api/v1/favorites/m1"
+        let stub = MacDetailStubSession { request in
+            log.append(request)
+            switch request.url?.path {
+            case browse:
+                if log.count(path: remove) == 2 {
+                    return .init(json: #"{"items":[{"id":"m2","library_id":"movies","title":"Beacon","favorited":true}],"offset":0,"limit":40,"total":1}"#)
+                }
+                if log.count(path: browse) == 2 {
+                    return .init(json: #"{"items":[{"id":"m2","library_id":"movies","title":"Beacon","favorited":true}],"offset":1,"limit":40,"total":2}"#)
+                }
+                return .init(json: #"{"items":[{"id":"m1","library_id":"movies","title":"Arrival","favorited":true}],"offset":0,"limit":40,"total":2}"#)
+            case "/api/v1/items/m1":
+                return .init(json: macDetailMovieJSON("m1", title: "Arrival")
+                    .replacingOccurrences(of: "\"favorited\":false", with: "\"favorited\":true"))
+            case "/api/v1/items/m1/technical-info":
+                return .init(json: macDetailTechnicalJSON)
+            case remove where request.httpMethod == "DELETE":
+                if log.count(path: remove) == 1 { return .init(status: 422, json: #"{"code":"invalid"}"#) }
+                return .init(status: 204, headers: [:], json: "")
+            default:
+                return .init(status: 404, json: macDetailNotFoundJSON)
+            }
+        }
+        defer { await stub.invalidate() }
+        let (store, session) = try macDetailSession(stub: stub)
+        let path = MacDetailPathModel(path: [])
+        let host = MacHostedAXHost(
+            root: macDetailRoot(FavoriteRoutes(session: session, path: path), sessionStore: store),
+            size: hostSize
+        )
+        defer { host.tearDown() }
+        let strings = AppStrings.english
+        for attempt in 0...2 {
+            try await macHostedAXWait("both favorite pages available") {
+                let snapshot = host.accessibilitySnapshot()
+                return snapshot.contains("Arrival") && snapshot.contains("Beacon")
+            }
+            try await host.settle()
+            #expect(log.count(path: browse) == 2)
+            path.path = [.item("m1")]
+            try await macHostedAXWait("favorite detail presented") {
+                host.accessibilitySnapshot().contains(strings.common.removeFavorite)
+            }
+            if attempt != 0 {
+                try #require(host.press(label: strings.common.removeFavorite))
+                try await macHostedAXWait("favorite mutation completed") {
+                    let snapshot = host.accessibilitySnapshot()
+                    return attempt == 1
+                        ? snapshot.contains(strings.errors.requestRejected)
+                        : snapshot.contains(strings.common.addFavorite) && log.count(path: remove) == 2
+                }
+                try await host.settle()
+            }
+            path.path = []
+        }
+        try await macHostedAXWait("successful removal invalidates only the affected listing") {
+            let snapshot = host.accessibilitySnapshot()
+            return snapshot.contains("Beacon") && !snapshot.contains("Arrival")
+        }
+        #expect(log.count(path: browse) == 3)
+    }
+
     @Test("item detail offers Play, Download and favorites with refresh and rollback")
     func itemDetailActionsAndFavorites() async throws {
         let log = MacDetailRequestLog()
@@ -806,13 +895,13 @@ struct MacDetailJourneyTests {
         defer { await stub.invalidate() }
         let (sessionStore, session) = try macDetailSession(stub: stub)
         let recorder = MacDetailRecorder()
-        let host = MacHostedAXHost(
+        let host = MacPartyHost(
             root: macDetailRoot(
                 MacSeasonDetailView(seasonId: "sea1", session: session, refreshRevision: 0),
                 sessionStore: sessionStore,
                 play: { item in recorder.recordPlay(item) }
             ),
-            size: CGSize(width: 1180, height: 6200)
+            size: hostSize
         )
         defer { host.tearDown() }
 
@@ -821,7 +910,7 @@ struct MacDetailJourneyTests {
             let snapshot = host.accessibilitySnapshot()
             return snapshot.contains("Season One")
                 && snapshot.contains(strings.episodesCount(22))
-                && snapshot.contains("Episode 22")
+                && snapshot.contains("Episode 20")
                 && !snapshot.contains(strings.common.loadMore)
         }
         try await host.settle()
@@ -831,7 +920,7 @@ struct MacDetailJourneyTests {
         #expect(firstSnapshot.contains(strings.playNamed("Missing Episode")) == false)
         #expect(firstSnapshot.contains(strings.playNamed("Episode 2")))
         #expect(firstSnapshot.contains(strings.openDetails("E1 Missing Episode")))
-        #expect(log.requests(path: "/api/v1/seasons/sea1/items").count == 2)
+        #expect(log.requests(path: "/api/v1/seasons/sea1/items").count == 1)
         #expect(log.requests(path: "/api/v1/seasons/sea1/items").first?.query["offset"] == "0")
         #expect(log.requests(path: "/api/v1/seasons/sea1/items").first?.query["limit"] == "20")
 
@@ -840,7 +929,12 @@ struct MacDetailJourneyTests {
             recorder.played.map(\.id) == ["e1"]
         }
 
-        #expect(firstSnapshot.contains("Episode 21"))
+        #expect(host.scrollVertically(toFraction: 1))
+        try await macHostedAXWait("end of season scroll appends the remaining episodes") {
+            let snapshot = host.accessibilitySnapshot()
+            return snapshot.contains("Episode 21") && snapshot.contains("Episode 22")
+                && !snapshot.contains(strings.common.loadMore)
+        }
         let itemRequests = log.requests(path: "/api/v1/seasons/sea1/items")
         #expect(itemRequests.count == 2)
         #expect(itemRequests.last?.query["offset"] == "20")

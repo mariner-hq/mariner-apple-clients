@@ -1,6 +1,35 @@
 import MarinerKit
 import SwiftUI
 
+/// Keep the revision above navigation so a confirmed edit reaches a
+/// covered favorites list on return, including edits from another window.
+struct FavoriteChanges: ViewModifier {
+    let client: MarinerClient
+    @State private var revision: UInt64 = 0
+
+    static func publish(for client: MarinerClient) {
+        NotificationCenter.default.post(
+            name: .homeFeedDidChange,
+            object: client.cacheNamespace.uuidString,
+            userInfo: ["favoriteChanged": true]
+        )
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.favoritesRevision, revision)
+            .onReceive(NotificationCenter.default.publisher(for: .homeFeedDidChange)) { note in
+                guard note.userInfo?["favoriteChanged"] as? Bool == true,
+                      note.object as? String == client.cacheNamespace.uuidString else { return }
+                revision &+= 1
+            }
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var favoritesRevision: UInt64 = 0
+}
+
 /// Paginated favorites grid or list with the same adaptive toolbar, compound
 /// sort editor, recursive filter sheet, active chips, pagination retry and
 /// empty-state action as the browse surfaces.
@@ -14,6 +43,8 @@ struct MacFavoritesView: View {
     @Environment(\.marinerLayout) private var layout
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.macBrowseLibraries) private var environmentLibraries
+    @Environment(\.favoritesRevision) private var favoritesRevision
+    @State private var loadedRevision: UInt64?
     @State private var store = FavoritesStore()
     @State private var activeFilter = MacBrowseFilterDraft()
     @State private var isListView = false
@@ -110,9 +141,18 @@ struct MacFavoritesView: View {
                 sortButton
             }
         }
-        .task {
+        .task(id: favoritesRevision) {
             guard sessionStore.isCurrent(session.client) else { return }
-            await store.load(client: session.client)
+            let revision = favoritesRevision
+            if loadedRevision == nil { loadedRevision = revision }
+            if loadedRevision != revision {
+                await store.load(client: session.client)
+            } else {
+                await store.loadIfNeeded(client: session.client)
+            }
+            if !Task.isCancelled, store.hasLoaded, store.errorMessage == nil {
+                loadedRevision = revision
+            }
         }
         .task(id: filterLookupKey) {
             await loadFilterLookups()
@@ -120,7 +160,7 @@ struct MacFavoritesView: View {
         .onChange(of: refreshRevision) { _, _ in
             reload()
         }
-        .onChange(of: store.authExpired) { _, expired in
+        .onChange(of: store.authExpired, initial: true) { _, expired in
             if expired, sessionStore.isCurrent(session.client) {
                 sessionStore.handleUnauthorized(for: session.client)
             }
@@ -252,16 +292,16 @@ struct MacFavoritesView: View {
                     items: store.items,
                     isListView: isListView,
                     client: session.client,
-                    onOpen: onOpen
+                    onOpen: onOpen,
+                    pagination: .init(state: store.pageFooter, load: loadMore)
                 )
-
-                MacLibraryPageFooter(state: store.pageFooter, action: loadMore)
             }
             .padding(.horizontal, layout.density.screenMargin)
             .padding(.vertical, layout.density.rowSpacing)
             .frame(maxWidth: .infinity, alignment: .leading)
             .macLibraryContentWidth()
         }
+        .macBrowseKeyboardScrolling()
         .scrollIndicators(.automatic)
     }
 

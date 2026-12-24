@@ -332,9 +332,11 @@ struct MacItemDetailView: View {
     private func toggleFavorite() {
         guard sessionStore.isCurrent(session.client) else { return }
         Task {
+            let previous = store.isFavorite
             await store.toggleFavorite(client: session.client)
-            if store.favoriteError == nil, !store.authExpired {
-                NotificationCenter.default.post(name: .homeFeedDidChange, object: nil)
+            if store.isFavorite != previous, !store.isUpdatingFavorite,
+               store.favoriteError == nil, !store.authExpired {
+                FavoriteChanges.publish(for: session.client)
             }
         }
     }

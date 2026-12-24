@@ -106,19 +106,42 @@ enum MacBrowseLayoutMetrics {
     }
 }
 
+extension EnvironmentValues {
+    @Entry fileprivate var browseScrollProxy: ScrollViewProxy?
+}
+
+extension View {
+    /// Arrow navigation may cross a lazy layout boundary. Reveal the target
+    /// in its enclosing scroll view before handing focus to the new cell.
+    func macBrowseKeyboardScrolling() -> some View {
+        ScrollViewReader { proxy in
+            environment(\.browseScrollProxy, proxy)
+        }
+    }
+}
+
 /// Focusable grid/list results with keyboard arrow navigation, Return to
 /// open, visible theme focus rings and a context menu Open Details action.
 struct MacBrowseResultsView<Item: MacBrowseRowConvertible>: View {
+    struct Pagination {
+        let state: PageFooter
+        let load: () -> Void
+    }
+
     @MarinerStrings private var strings
     let items: [Item]
     let isListView: Bool
     let client: MarinerClient
     let onOpen: (MacMediaTarget) -> Void
+    var pagination: Pagination?
     @Environment(\.marinerLayout) private var layout
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.locale) private var locale
+    @Environment(\.browseScrollProxy) private var scrollProxy
     @FocusState private var focusedID: String?
+    @FocusState private var retryFocused: Bool
+    @State private var retryOrigin: String?
     @State private var gridWidth: CGFloat = 0
 
     private var ids: [String] { items.map(\.id) }
@@ -137,6 +160,15 @@ struct MacBrowseResultsView<Item: MacBrowseRowConvertible>: View {
             listContent
         } else {
             gridContent
+        }
+        if let pagination {
+            MacLibraryPageFooter(state: pagination.state, retryFocus: $retryFocused) {
+                if retryFocused, let retryOrigin, ids.contains(retryOrigin) {
+                    focusedID = retryOrigin
+                }
+                retryOrigin = nil
+                pagination.load()
+            }
         }
     }
 
@@ -175,6 +207,7 @@ struct MacBrowseResultsView<Item: MacBrowseRowConvertible>: View {
         }
         .buttonStyle(.plain)
         .frame(maxWidth: 360, alignment: .topLeading)
+        .focusable(interactions: [.activate, .edit])
         .focused($focusedID, equals: row.id)
         .focusEffectDisabled()
         .overlay {
@@ -190,7 +223,7 @@ struct MacBrowseResultsView<Item: MacBrowseRowConvertible>: View {
         .onKeyPress(.rightArrow) { handleMove(row.id, .right) }
         .onKeyPress(.upArrow) { handleMove(row.id, .up) }
         .onKeyPress(.downArrow) { handleMove(row.id, .down) }
-        .onKeyPress(.return) {
+        .onKeyPress(keys: [.space, .return], phases: .down) { _ in
             onOpen(row.target)
             return .handled
         }
@@ -214,6 +247,7 @@ struct MacBrowseResultsView<Item: MacBrowseRowConvertible>: View {
         }
         .buttonStyle(.plain)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .focusable(interactions: [.activate, .edit])
         .focused($focusedID, equals: row.id)
         .focusEffectDisabled()
         .overlay {
@@ -229,7 +263,7 @@ struct MacBrowseResultsView<Item: MacBrowseRowConvertible>: View {
         .onKeyPress(.rightArrow) { handleMove(row.id, .right) }
         .onKeyPress(.upArrow) { handleMove(row.id, .up) }
         .onKeyPress(.downArrow) { handleMove(row.id, .down) }
-        .onKeyPress(.return) {
+        .onKeyPress(keys: [.space, .return], phases: .down) { _ in
             onOpen(row.target)
             return .handled
         }
@@ -257,7 +291,21 @@ struct MacBrowseResultsView<Item: MacBrowseRowConvertible>: View {
             ids: ids,
             columns: isListView ? 1 : columns
         ) {
+            scrollProxy?.scrollTo(next)
             focusedID = next
+            return .handled
+        }
+        // A focused final row can be fully visible with the scroll marker
+        // still below the viewport. Only a forward key may request a page.
+        guard adjusted == .down || adjusted == .right, let pagination else { return .ignored }
+        switch pagination.state {
+        case .hidden:
+            return .ignored
+        case let .automatic(_, isLoading):
+            if !isLoading { pagination.load() }
+        case .failed, .stalled:
+            retryOrigin = currentID
+            retryFocused = true
         }
         return .handled
     }

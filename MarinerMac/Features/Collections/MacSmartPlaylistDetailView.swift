@@ -103,7 +103,9 @@ struct MacSmartPlaylistDetailView: View {
             MacCollectionViewToggleButton(mode: $viewMode)
         }
         .task {
-            await reload()
+            await MacCollectionSessionGate.ifCurrent(session, in: sessionStore) {
+                await store.loadIfNeeded(client: session.client)
+            }
         }
         .task {
             await MacCollectionSessionGate.ifCurrent(session, in: sessionStore) {
@@ -122,7 +124,7 @@ struct MacSmartPlaylistDetailView: View {
         .onChange(of: refreshRevision) { _, _ in
             reloadFromAction()
         }
-        .onChange(of: store.authExpired) { _, expired in
+        .onChange(of: store.authExpired, initial: true) { _, expired in
             if expired {
                 MacCollectionSessionGate.handleExpiry(for: session, in: sessionStore)
             }

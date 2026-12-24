@@ -64,12 +64,12 @@ struct MacSeasonDetailView: View {
         .navigationTitle(navigationTitle)
         .task(id: seasonId) {
             guard sessionStore.isCurrent(session.client) else { return }
-            await store.load(seasonId: seasonId, client: session.client)
+            await store.loadIfNeeded(seasonId: seasonId, client: session.client)
         }
         .onChange(of: refreshRevision) { _, _ in
             reload(force: true)
         }
-        .onChange(of: store.authExpired) { _, expired in
+        .onChange(of: store.authExpired, initial: true) { _, expired in
             if expired, sessionStore.isCurrent(session.client) {
                 sessionStore.handleUnauthorized(for: session.client)
             }

@@ -1058,11 +1058,12 @@ struct MacDiscoveryJourneyTests {
     func genreBrowseErrorsAndPaging() async throws {
         let log = MacDiscoveryRequestLog()
         let firstPage = """
-        {"items":[\(macDiscoveryMovieEntryJSON)],"total":2,"offset":0,"limit":40,"next_cursor":null}
+        {"items":[\(macDiscoveryMovieEntryJSON)],"total":3,"offset":0,"limit":40,"next_cursor":null}
         """
         let secondPage = """
-        {"items":[\(macDiscoveryShowEntryJSON)],"total":2,"offset":1,"limit":40,"next_cursor":null}
+        {"items":[\(macDiscoveryShowEntryJSON)],"total":3,"offset":1,"limit":40,"next_cursor":null}
         """
+        let thirdPage = #"{"items":[{"kind":"movie","item":{"id":"m3","library_id":"movies","title":"Short Page Three","favorited":false}}],"total":3,"offset":2,"limit":40,"next_cursor":null}"#
         let errorPage = #"{"code":"invalid","message":"Genre page unavailable"}"#
         let stub = MacDiscoveryStubSession { request in
             log.append(request)
@@ -1105,6 +1106,7 @@ struct MacDiscoveryJourneyTests {
             let body = (try? JSONSerialization.jsonObject(
                 with: macDiscoveryRequestBody(request)
             ) as? [String: Any]) ?? [:]
+            if (body["offset"] as? Int) == 2 { return .init(json: thirdPage) }
             if (body["offset"] as? Int) == 1 {
                 return .init(json: secondPage)
             }
@@ -1112,16 +1114,17 @@ struct MacDiscoveryJourneyTests {
         }
         try await host.settle()
         #expect(host.press(label: strings.common.loadMore))
-        try await macDiscoveryWait("retry appends page two and clears error") {
+        try await macDiscoveryWait("retry appends page two and rearms a still visible end marker") {
             let snapshot = host.accessibilitySnapshot()
             return snapshot.contains("Harbor Lights, TV · 2020 · 1 episode")
+                && snapshot.contains("Short Page Three")
                 && !snapshot.contains(strings.errors.requestRejected)
                 && !snapshot.contains(strings.common.loadMore)
         }
         let browseRequests = log.requests(path: "/api/v1/browse", method: "POST")
-        #expect(browseRequests.count == 3)
+        #expect(browseRequests.count == 4)
         #expect(browseRequests.first?.bodyObject["offset"] == nil)
-        #expect(browseRequests.last?.bodyObject["offset"] as? Int == 1)
+        #expect(browseRequests.compactMap { $0.bodyObject["offset"] as? Int } == [1, 1, 2])
         let scope = try #require(browseRequests.first?.bodyObject["scope"] as? [String: Any])
         #expect(scope["kind"] as? String == "genre")
         #expect(scope["id"] as? String == "g1")

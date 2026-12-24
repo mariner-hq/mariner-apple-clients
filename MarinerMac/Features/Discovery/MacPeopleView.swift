@@ -221,7 +221,7 @@ struct MacPeopleView: View {
 
     private func load() async {
         await MacDiscoverySession.ifCurrent(session, in: sessionStore) {
-            await store.load(client: session.client)
+            await store.loadIfNeeded(client: session.client)
         }
     }
 

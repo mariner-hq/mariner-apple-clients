@@ -118,6 +118,7 @@ struct MacPersonDetailView: View {
                 MacLibraryDetailScroll {
                     detailContent
                 }
+                .macBrowseKeyboardScrolling()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -283,18 +284,18 @@ struct MacPersonDetailView: View {
             items: credits.items,
             isListView: isListView,
             client: session.client,
-            onOpen: onOpen
+            onOpen: onOpen,
+            pagination: .init(state: credits.pageFooter, load: loadMoreCredits)
         )
-        MacLibraryPageFooter(state: credits.pageFooter, action: loadMoreCredits)
     }
 
     private func loadPage() async {
         await MacDiscoverySession.ifCurrent(session, in: sessionStore) {
-            async let personLoad: Void = store.load(
+            async let personLoad: Void = store.loadIfNeeded(
                 personId: personId,
                 client: session.client
             )
-            async let creditsLoad: Void = credits.load(client: session.client)
+            async let creditsLoad: Void = credits.loadIfNeeded(client: session.client)
             _ = await (personLoad, creditsLoad)
         }
     }

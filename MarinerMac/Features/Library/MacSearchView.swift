@@ -429,6 +429,8 @@ struct MacSearchView: View {
         if search.store.isSettled(query: trimmed, scope: scope) { return }
         try? await Task.sleep(for: .milliseconds(300))
         guard !Task.isCancelled, sessionStore.isCurrent(session.client) else { return }
+        guard !search.store.isSettled(query: trimmed, scope: scope),
+              !(search.store.matches(query: trimmed, scope: scope) && search.store.isLoadingMore) else { return }
         await search.store.search(query: trimmed, scope: scope, client: session.client)
     }
 

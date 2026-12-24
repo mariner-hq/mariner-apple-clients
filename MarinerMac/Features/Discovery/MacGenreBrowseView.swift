@@ -196,22 +196,22 @@ struct MacGenreBrowseView: View {
                     items: store.items,
                     isListView: isListView,
                     client: session.client,
-                    onOpen: onOpen
+                    onOpen: onOpen,
+                    pagination: .init(state: store.pageFooter, load: loadMore)
                 )
-
-                MacLibraryPageFooter(state: store.pageFooter, action: loadMore)
             }
             .padding(.horizontal, layout.density.screenMargin)
             .padding(.vertical, layout.density.rowSpacing)
             .frame(maxWidth: .infinity, alignment: .leading)
             .macLibraryContentWidth()
         }
+        .macBrowseKeyboardScrolling()
         .scrollIndicators(.automatic)
     }
 
     private func load() async {
         await MacDiscoverySession.ifCurrent(session, in: sessionStore) {
-            await store.load(client: session.client)
+            await store.loadIfNeeded(client: session.client)
         }
     }
 

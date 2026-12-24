@@ -937,13 +937,13 @@ final class MacPartyHost<Content: View> {
     private let hosting: NSHostingView<Content>
     private let identifier: String
 
-    init(root: Content, size: CGSize) {
+    init(root: Content, size: CGSize, acceptsKeyboard: Bool = false) {
         let identifier = "MarinerMacParty-\(UUID().uuidString)"
         let hosting = NSHostingView(rootView: root)
         hosting.frame = NSRect(origin: .zero, size: size)
         let window = NSWindow(
             contentRect: NSRect(x: -20000, y: -20000, width: size.width, height: size.height),
-            styleMask: [.borderless],
+            styleMask: acceptsKeyboard ? [.titled] : [.borderless],
             backing: .buffered,
             defer: false
         )
@@ -957,6 +957,7 @@ final class MacPartyHost<Content: View> {
         self.window = window
         self.identifier = identifier
         window.orderFrontRegardless()
+        if acceptsKeyboard { window.makeKey() }
         layout()
     }
 
@@ -1125,6 +1126,36 @@ final class MacPartyHost<Content: View> {
         var strings: [String] = []
         macPartyAXCollectStrings(window, into: &strings)
         return MacPartyAXSnapshot(strings: strings)
+    }
+
+    func focus(label: String) -> Bool {
+        guard let root = applicationWindow(),
+              let element = macPartyAXFind(root, label: label) else { return false }
+        return AXUIElementSetAttributeValue(element, kAXFocusedAttribute as CFString, kCFBooleanTrue) == .success
+    }
+
+    func isFocused(label: String) -> Bool {
+        guard let root = applicationWindow(),
+              let element = macPartyAXFind(root, label: label) else { return false }
+        return macPartyAXAttribute(element, kAXFocusedAttribute) as? Bool == true
+    }
+
+    func sendKey(_ characters: String, code: UInt16) throws {
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            let event = try #require(NSEvent.keyEvent(
+                with: type,
+                location: .zero,
+                modifierFlags: code == 125 ? [.function, .numericPad] : [],
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber,
+                context: nil,
+                characters: characters,
+                charactersIgnoringModifiers: characters,
+                isARepeat: false,
+                keyCode: code
+            ))
+            window.sendEvent(event)
+        }
     }
 
     func press(label: String) -> Bool {
