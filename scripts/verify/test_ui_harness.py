@@ -1358,6 +1358,10 @@ class SchedulerTests(unittest.TestCase):
             self.assertEqual(plan, again)
             self.assertEqual(plan["width"], width)
             self.assertEqual(len(plan["lanes"]), width)
+            for lane in plan["lanes"]:
+                cases = lane["journeys"]
+                self.assertEqual(timings[cases[0]], min(timings[j] for j in cases))
+                self.assertEqual(cases[1:], sorted(cases[1:], key=journeys.index))
             flattened = [j for lane in plan["lanes"] for j in lane["journeys"]]
             self.assertEqual(sorted(flattened), sorted(journeys))
             self.assertEqual(len(set(flattened)), len(journeys))

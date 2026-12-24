@@ -370,6 +370,9 @@ library harness creates a fresh iPhone with private Keychain and defaults
 per lane, binds separate ephemeral ports on `127.0.0.1`, and verifies device
 deletion on exit. `MARINER_UI_LANES` defaults to two. The harness builds
 and enumerates once per job and checks each result bundle with `xcresulttool`.
+With multiple lanes the planner starts each simulator with its shortest
+estimated case to leave room for cold launch within the normal timeout.
+Serial runs keep the requested order. Timing history only affects scheduling.
 UI evidence counts completed XCTest durations for both passes and failures.
 `process_overhead_seconds` measures invocation time outside those cases.
 `unattributed_seconds` covers invocations without a usable duration, such as

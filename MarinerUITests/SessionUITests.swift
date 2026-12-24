@@ -2658,7 +2658,12 @@ final class SessionUITests: XCTestCase {
         requireElement(account)
         select(account)
         let signOut = app.buttons["account.requestSignOut"]
-        reveal(signOut, in: app, maxSwipes: 10)
+        // Sign Out is the last control. Fling toward the footer, then use
+        // ordinary swipes for any remaining distance on taller layouts.
+        if !signOut.isHittable {
+            app.swipeUp(velocity: .fast)
+            reveal(signOut, in: app, maxSwipes: 9)
+        }
         XCTAssertEqual(signOut.label, "Sign out")
         XCTAssertTrue(signOut.isHittable)
         signOut.tap()

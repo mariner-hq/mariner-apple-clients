@@ -256,7 +256,12 @@ def _lpt_bins(journeys, count, timings, default):
         bins[index].append(journey)
         loads[index] += _duration(journey, timings, default)
     for bucket in bins:
-        bucket.sort(key=lambda journey: order[journey])
+        bucket.sort(key=order.__getitem__)
+        # A cold runner consumes part of the first case's watchdog budget.
+        # Give that launch to the shortest case, keeping the rest in order.
+        if count > 1:
+            first = min(bucket, key=lambda j: _duration(j, timings, default))
+            bucket.insert(0, bucket.pop(bucket.index(first)))
     return bins, loads
 
 
