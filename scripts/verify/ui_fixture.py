@@ -2973,12 +2973,12 @@ class ControlHandler(BaseHTTPRequestHandler):
 
 
 def simctl(*args, timeout=None, cancel_event=None, process_registry=None,
-           terminate_grace=TERMINATE_GRACE_SECONDS):
+           terminate_grace=TERMINATE_GRACE_SECONDS, force_owned=False):
     command = ["xcrun", "simctl", *args]
     command_timeout = DEFAULT_SIMCTL_TIMEOUT if timeout is None else timeout
     label = " ".join(str(part) for part in args[:2]) or "command"
-    if cancel_event is not None:
-        if cancel_event.is_set():
+    if cancel_event is not None or force_owned:
+        if cancel_event is not None and cancel_event.is_set():
             raise RunCancelled("UI run cancelled during simctl " + label)
         result = run_bounded_command(
             command,
@@ -2991,7 +2991,9 @@ def simctl(*args, timeout=None, cancel_event=None, process_registry=None,
             cancel_event=cancel_event,
             process_registry=process_registry,
         )
-        if result.cancelled or cancel_event.is_set():
+        if result.cancelled or (
+            cancel_event is not None and cancel_event.is_set()
+        ):
             raise RunCancelled("UI run cancelled during simctl " + label)
         if result.timed_out:
             raise RuntimeError(
@@ -3582,10 +3584,14 @@ def parse_simctl_devices(output):
     return entries
 
 
-def parse_simctl_listapps(output, *, timeout=DEFAULT_SIMCTL_TIMEOUT):
+def parse_simctl_listapps(output, *, timeout=DEFAULT_SIMCTL_TIMEOUT,
+                          cancel_event=None, process_registry=None,
+                          terminate_grace=TERMINATE_GRACE_SECONDS):
     """Parse simctl listapps structured output and return installed app map."""
     if not isinstance(output, str):
         raise RuntimeError("simctl listapps output must be text")
+    if cancel_event is not None and cancel_event.is_set():
+        raise RunCancelled("UI run cancelled during simctl listapps parsing")
     text_value = output.strip()
     if not text_value:
         raise RuntimeError("simctl listapps produced no output")
@@ -3598,28 +3604,51 @@ def parse_simctl_listapps(output, *, timeout=DEFAULT_SIMCTL_TIMEOUT):
         except Exception:
             payload = None
     if payload is None and text_value.startswith("{") and "=" in text_value:
-        try:
-            completed = subprocess.run(
-                ["plutil", "-convert", "json", "-o", "-", "--", "-"],
-                input=text_value,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                timeout=timeout,
-                check=False,
+        if cancel_event is not None and cancel_event.is_set():
+            raise RunCancelled(
+                "UI run cancelled during simctl listapps parsing"
             )
-        except (OSError, subprocess.SubprocessError) as error:
+        handle = tempfile.NamedTemporaryFile(
+            "w", encoding="utf-8", suffix=".plist", delete=False
+        )
+        temporary = handle.name
+        try:
+            with handle:
+                handle.write(text_value)
+            result = run_bounded_command(
+                ["plutil", "-convert", "json", "-o", "-", "--", temporary],
+                env=os.environ,
+                label="Simctl listapps plutil",
+                timeout=timeout,
+                progress_interval=max(timeout * 2.0, 3600.0),
+                terminate_grace=terminate_grace,
+                output_stream=io.StringIO(),
+                cancel_event=cancel_event,
+                process_registry=process_registry,
+            )
+        finally:
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass
+        if result.cancelled or (
+            cancel_event is not None and cancel_event.is_set()
+        ):
+            raise RunCancelled(
+                "UI run cancelled during simctl listapps parsing"
+            )
+        if result.timed_out:
             raise RuntimeError(
-                f"could not parse simctl listapps output: {error}"
-            ) from error
-        if completed.returncode != 0:
-            detail = (completed.stderr or "").strip()
+                f"simctl listapps plutil timed out after {timeout:g}s"
+            )
+        if result.returncode != 0:
+            detail = (result.output or "").strip()
             raise RuntimeError(
                 "could not parse simctl listapps output"
                 + (f": {detail}" if detail else "")
             )
         try:
-            payload = json.loads(completed.stdout)
+            payload = json.loads(result.output or "")
         except (TypeError, ValueError) as error:
             raise RuntimeError(
                 f"simctl listapps conversion returned invalid JSON: {error}"
@@ -3636,7 +3665,9 @@ def parse_simctl_listapps(output, *, timeout=DEFAULT_SIMCTL_TIMEOUT):
     return payload
 
 
-def delete_owned_simulator_report(udid, owned_udid, *, timeout=None):
+def delete_owned_simulator_report(udid, owned_udid, *, timeout=None,
+                                  cancel_event=None, process_registry=None,
+                                  terminate_grace=TERMINATE_GRACE_SECONDS):
     require_owned_simulator(udid, owned_udid)
     limit = DEFAULT_SIMCTL_TIMEOUT if timeout is None else float(timeout)
     if not math.isfinite(limit) or limit <= 0:
@@ -3645,31 +3676,62 @@ def delete_owned_simulator_report(udid, owned_udid, *, timeout=None):
             "deleted": False,
             "error": "cleanup deadline exceeded before simulator delete",
         }
+    if cancel_event is not None and cancel_event.is_set():
+        raise RunCancelled("UI run cancelled during simulator retirement")
     operation_deadline = time.monotonic() + limit
-    try:
-        completed = subprocess.run(
-            ["xcrun", "simctl", "delete", udid],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
-            text=True,
-            check=False,
-            timeout=limit,
+
+    def bounded_timeout_budget(available, grace_default):
+        if available <= 0:
+            return 0.0, 0.0
+        grace_budget = min(
+            float(grace_default), max(0.05, available * 0.1)
         )
-    except subprocess.TimeoutExpired:
-        return {
-            "udid": udid,
-            "deleted": False,
-            "error": f"simctl delete timed out after {limit:g}s",
-        }
+        reserve = min(available * 0.5, grace_budget * 4.0)
+        command_budget = max(0.05, available - reserve)
+        return command_budget, grace_budget
+
+    delete_timeout, delete_grace = bounded_timeout_budget(
+        limit, terminate_grace
+    )
+    try:
+        result = run_bounded_command(
+            ["xcrun", "simctl", "delete", udid],
+            env=os.environ,
+            label="Simulator delete",
+            timeout=delete_timeout,
+            progress_interval=max(limit * 2.0, 3600.0),
+            terminate_grace=delete_grace,
+            output_stream=io.StringIO(),
+            cancel_event=cancel_event,
+            process_registry=process_registry,
+        )
+    except RunCancelled:
+        raise
     except OSError as error:
         return {
             "udid": udid,
             "deleted": False,
             "error": f"simctl delete failed to start: {error}",
         }
-    if completed.returncode != 0:
-        detail = (completed.stderr or "").strip()
-        message = f"simctl delete exited with status {completed.returncode}"
+    except Exception as error:
+        return {
+            "udid": udid,
+            "deleted": False,
+            "error": f"simctl delete cleanup failed: {error}",
+        }
+    if result.cancelled or (
+        cancel_event is not None and cancel_event.is_set()
+    ):
+        raise RunCancelled("UI run cancelled during simulator retirement")
+    if result.timed_out:
+        return {
+            "udid": udid,
+            "deleted": False,
+            "error": f"simctl delete timed out after {limit:g}s",
+        }
+    if result.returncode != 0:
+        detail = (result.output or "").strip()
+        message = f"simctl delete exited with status {result.returncode}"
         if detail:
             message += f": {detail}"
         return {"udid": udid, "deleted": False, "error": message}
@@ -3680,11 +3742,22 @@ def delete_owned_simulator_report(udid, owned_udid, *, timeout=None):
             "deleted": False,
             "error": "cleanup deadline exceeded before deletion verification",
         }
+    verify_timeout, verify_grace = bounded_timeout_budget(
+        verify_timeout, terminate_grace
+    )
     try:
-        devices = parse_simctl_devices(
-            simctl("list", "devices", "-j", timeout=max(0.05, verify_timeout))
+        output_text = simctl(
+            "list", "devices", "-j",
+            timeout=max(0.05, verify_timeout),
+            cancel_event=cancel_event,
+            process_registry=process_registry,
+            terminate_grace=verify_grace,
+            force_owned=True,
         )
+        devices = parse_simctl_devices(output_text)
         present = any(device.get("udid") == udid for device in devices)
+    except RunCancelled:
+        raise
     except Exception as error:
         return {
             "udid": udid,
@@ -3700,9 +3773,12 @@ def delete_owned_simulator_report(udid, owned_udid, *, timeout=None):
     return {"udid": udid, "deleted": True, "error": None}
 
 
-def delete_owned_simulator(udid, owned_udid, *, timeout=None):
+def delete_owned_simulator(udid, owned_udid, *, timeout=None,
+                           cancel_event=None, process_registry=None,
+                           terminate_grace=TERMINATE_GRACE_SECONDS):
     return delete_owned_simulator_report(
-        udid, owned_udid, timeout=timeout
+        udid, owned_udid, timeout=timeout, cancel_event=cancel_event,
+        process_registry=process_registry, terminate_grace=terminate_grace,
     )["deleted"]
 
 
@@ -3975,7 +4051,15 @@ def reset_disposable_app_state(udid, owned_udid, *, cancel_event=None,
             require_success=True,
         )
         try:
-            return parse_simctl_listapps(result.output, timeout=simctl_timeout)
+            return parse_simctl_listapps(
+                result.output,
+                timeout=simctl_timeout,
+                cancel_event=cancel_event,
+                process_registry=process_registry,
+                terminate_grace=terminate_grace,
+            )
+        except RunCancelled:
+            raise
         except RuntimeError as error:
             raise RuntimeError(f"{label} failed: {error}") from error
 
@@ -4169,6 +4253,16 @@ def _append_missing_journey_records(lanes, partition_id, run_evidence_dir,
 
 
 def run(cancel_event=None):
+    stop_event = cancel_event if cancel_event is not None else threading.Event()
+    signal_received = []
+    previous_handlers = _install_cancel_handlers(stop_event, signal_received)
+    try:
+        return _run_body(cancel_event, stop_event, signal_received)
+    finally:
+        _restore_cancel_handlers(previous_handlers)
+
+
+def _run_body(cancel_event, stop_event, signal_received):
     repository_root = Path.cwd().resolve()
     receipt_path = parse_run_receipt_path(os.environ)
     receipt_run_id = (
@@ -4244,9 +4338,6 @@ def run(cancel_event=None):
     )
     run_evidence_dir = evidence_root / run_id
     evidence_path = run_evidence_dir / "evidence.json"
-    stop_event = cancel_event if cancel_event is not None else threading.Event()
-    signal_received = []
-    previous_handlers = _install_cancel_handlers(stop_event, signal_received)
     run_started = time.monotonic()
     lanes = []
     for lane_plan in plan["lanes"]:
@@ -4325,15 +4416,26 @@ def run(cancel_event=None):
         return environment
 
     def reconcile_created_simulator(lane, lane_name):
+        already_cancelled = stop_event.is_set()
+        reconcile_timeout = min(
+            simctl_timeout,
+            max(0.05, min(5.0, cleanup_grace * 0.1)),
+        )
+        reconcile_grace = min(
+            command_terminate_grace,
+            max(0.05, reconcile_timeout * 0.5),
+        )
         try:
             devices = parse_simctl_devices(
                 simctl(
                     "list",
                     "devices",
                     "-j",
-                    timeout=simctl_timeout,
+                    timeout=reconcile_timeout,
+                    cancel_event=None if already_cancelled else stop_event,
                     process_registry=active_children,
-                    terminate_grace=command_terminate_grace,
+                    terminate_grace=reconcile_grace,
+                    force_owned=True,
                 )
             )
         except Exception as error:
@@ -4576,6 +4678,11 @@ def run(cancel_event=None):
     cleanup_failure = None
     shared_cleanup_deadline = None
     pending_publication = None
+    unresolved_children = []
+    unresolved_simulators = []
+    cleanup_errors = []
+    pre_verify_stop_errors = []
+    resources_clean = False
     try:
         if stop_event.is_set():
             raise RunCancelled("UI run cancelled before start")
@@ -4934,11 +5041,22 @@ def run(cancel_event=None):
                             lane["cancelled"] = True
                             break
                         old_udid = lane["udid"]
-                        retirement = delete_owned_simulator_report(
-                            old_udid,
-                            owned_udid=old_udid,
-                            timeout=simctl_timeout,
+                        retirement_timeout = min(
+                            simctl_timeout,
+                            max(0.05, min(15.0, cleanup_grace * 0.25)),
                         )
+                        try:
+                            retirement = delete_owned_simulator_report(
+                                old_udid,
+                                owned_udid=old_udid,
+                                timeout=retirement_timeout,
+                                cancel_event=stop_event,
+                                process_registry=active_children,
+                                terminate_grace=command_terminate_grace,
+                            )
+                        except RunCancelled:
+                            lane["cancelled"] = True
+                            break
                         if not retirement["deleted"]:
                             lane["failures"].append(
                                 "timed-out simulator retirement failed after "
@@ -5016,258 +5134,16 @@ def run(cancel_event=None):
         ):
             raise RunCancelled("UI run cancelled with lanes still active")
 
-        pre_verify_stop_errors = []
-        if shared_cleanup_deadline is None:
-            shared_cleanup_deadline = time.monotonic() + cleanup_grace
-        pre_verify_deadline = min(
-            shared_cleanup_deadline,
-            time.monotonic() + max(0.05, cleanup_grace * 0.5),
-        )
-        try:
-            pre_verify_stop_errors = stop_lane_servers(pre_verify_deadline)
-        except Exception as error:
-            pre_verify_stop_errors = [f"fixture server shutdown failed: {error}"]
-
-        for lane in lanes:
-            planned = lane["journeys"]
-            complete_lane = (
-                not pre_verify_stop_errors
-                and not lane["failures"]
-                and not lane["cancelled"]
-                and len(lane["records"]) == len(planned)
-                and all(record["status"] == "passed" for record in lane["records"])
-                and set(lane["passed"]) == set(planned)
-            )
-            fixture = lane.get("fixture")
-            if complete_lane and fixture is not None:
-                try:
-                    fixture.verify(planned)
-                    lane["fixture_verified"] = True
-                    lane["fixture_error"] = None
-                except Exception as error:
-                    lane["fixture_verified"] = False
-                    lane["fixture_error"] = str(error)
-                    lane["failures"].append(
-                        f"fixture verification failed (lane {lane['lane']}): {error}"
-                    )
-            else:
-                lane["fixture_verified"] = False
-                if pre_verify_stop_errors:
-                    lane["fixture_error"] = (
-                        "fixture server shutdown did not complete before verification"
-                    )
-                elif lane["failures"] or lane["cancelled"]:
-                    lane["fixture_error"] = "skipped due to journey failures"
-                else:
-                    lane["fixture_error"] = "lane did not complete all journeys"
-            if not lane["fixture_events"] and fixture is not None:
-                try:
-                    lane["fixture_events"] = {
-                        account.username: list(account.events)
-                        for account in fixture.accounts.values()
-                        if account.events
-                    }
-                except Exception:
-                    lane["fixture_events"] = {}
-            if len(lanes) == 1:
-                print("Fixture events:", lane["fixture_events"])
-            else:
-                print(
-                    f"Fixture events (lane {lane['lane']}):",
-                    lane["fixture_events"],
-                )
-
-        failures = []
-        for lane in lanes:
-            failures.extend(lane["failures"])
-        failures.extend(pre_verify_stop_errors)
-        if stop_event.is_set() and not any(
-            lane["cancelled"] or lane["records"] for lane in lanes
-        ):
-            failures.append("UI run cancelled before journeys started")
-        if signal_received:
-            failures.append(
-                "UI run interrupted by signal "
-                + ", ".join(sorted({str(signum) for signum in signal_received}))
-            )
-        if stop_event.is_set() and not failures:
-            failures.append("UI run cancelled")
-        all_record_journeys = [
-            record["journey"] for lane in lanes for record in lane["records"]
-        ]
-        if len(set(all_record_journeys)) != len(all_record_journeys):
-            failures.append("duplicate journey evidence records detected")
-        executed_flat = [
-            journey for lane in lanes for journey in lane["executed"]
-        ]
-        planned_flat = [journey for lane in lanes for journey in lane["journeys"]]
-        if not failures and sorted(executed_flat) != sorted(planned_flat):
-            failures.append(
-                "executed journeys mismatch: "
-                f"expected {sorted(planned_flat)}, observed {sorted(executed_flat)}"
-            )
-        if not failures:
-            for lane in lanes:
-                if not lane["fixture_verified"]:
-                    failures.append(
-                        f"fixture verification missing (lane {lane['lane']})"
-                    )
-        cancelled_run = bool(
-            signal_received
-            or stop_event.is_set()
-            or any(lane["cancelled"] for lane in lanes)
-        )
-        if failures:
-            status = "cancelled" if cancelled_run else "failed"
-        else:
-            status = "passed"
-        if failures:
-            _append_missing_journey_records(
-                lanes,
-                partition_config["id"] if partition_config is not None else None,
-                run_evidence_dir,
-                derived_data,
-                run_id,
-                "; ".join(failures),
-                status == "cancelled",
-            )
-        total_seconds = time.monotonic() - run_started
-        resets_seconds = sum(lane["resets_seconds"] for lane in lanes)
-        invocations_seconds = sum(
-            lane["invocation_seconds"] for lane in lanes
-        )
-        xctest_seconds = sum(lane["xctest_seconds"] for lane in lanes)
-        critical_path_seconds = max(
-            (lane["elapsed_seconds"] for lane in lanes), default=0.0
-        )
-        records_all = [
-            record for lane in lanes for record in lane["records"]
-        ]
-        process_overhead_seconds = sum(
-            float(record["elapsed_seconds"])
-            - (float(record["xctest_seconds"]) if record["xctest_seconds"] is not None else 0.0)
-            for record in records_all
-        )
-        if len(lanes) == 1:
-            print(
-                "UI harness timing: "
-                f"build={build_seconds:.1f}s enumeration={enumeration_seconds:.1f}s "
-                f"resets={resets_seconds:.1f}s invocations={invocations_seconds:.1f}s "
-                f"xctest={xctest_seconds:.1f}s total={total_seconds:.1f}s",
-                flush=True,
-            )
-        else:
-            print(
-                "UI harness timing: "
-                f"build={build_seconds:.1f}s enumeration={enumeration_seconds:.1f}s "
-                f"resets={resets_seconds:.1f}s invocations={invocations_seconds:.1f}s "
-                f"xctest={xctest_seconds:.1f}s total={total_seconds:.1f}s "
-                f"lanes={len(lanes)} critical_path={critical_path_seconds:.1f}s "
-                f"overhead={process_overhead_seconds:.1f}s",
-                flush=True,
-            )
-        complete = partition_config is None and not failures
-        evidence = build_evidence_document(
-            status=status,
-            failures=failures,
-            complete=complete,
-            total_seconds=total_seconds,
-            resets_seconds=resets_seconds,
-            invocations_seconds=invocations_seconds,
-            xctest_seconds=xctest_seconds,
-            critical_path_seconds=critical_path_seconds,
-            process_overhead_seconds=process_overhead_seconds,
-            xcresult_validation=0.0,
-        )
-        if not failures:
-            validation_started = time.monotonic()
-            try:
-                validation_summary = ui_evidence.validate_run_evidence(
-                    evidence,
-                    manifest,
-                    require_passed=True,
-                    require_complete=(partition_config is None),
-                    root=os.getcwd(),
-                    require_files=True,
-                    xcresult_timeout=xcresult_timeout,
-                )
-                validation_elapsed = time.monotonic() - validation_started
-                xcresult_validation_seconds = float(
-                    validation_summary.get(
-                        "xcresult_validation_seconds", validation_elapsed
-                    )
-                )
-                evidence["timing"]["xcresult_validation_seconds"] = round(
-                    xcresult_validation_seconds, 3
-                )
-                evidence["timing"]["evidence_validation_seconds"] = round(
-                    validation_elapsed, 3
-                )
-                print(
-                    "UI evidence validation: "
-                    f"total={validation_elapsed:.1f}s "
-                    f"xcresulttool={xcresult_validation_seconds:.1f}s",
-                    flush=True,
-                )
-            except ui_evidence.EvidenceError as error:
-                failures.append(f"UI evidence validation failed: {error}")
-                status = "failed"
-                evidence["status"] = status
-                evidence["complete"] = False
-                evidence["failures"] = list(failures)
-        if failures:
-            raise RuntimeError("UI journeys failed: " + "; ".join(failures))
-        report_pending = None
-        if partition_config is not None:
-            selected_for_report = list(partition_config["journeys"])
-            executed_set = {
-                journey for lane in lanes for journey in lane["executed"]
-            }
-            passed_set = {
-                journey for lane in lanes for journey in lane["passed"]
-            }
-            report_pending = {
-                "report_path": partition_config["report_path"],
-                "selected": selected_for_report,
-                "executed": [
-                    journey
-                    for journey in selected_for_report
-                    if journey in executed_set
-                ],
-                "passed": [
-                    journey
-                    for journey in selected_for_report
-                    if journey in passed_set
-                ],
-                "enumerated": sorted(enumerated),
-                "full_union_verified": full_union_verified,
-            }
-        history_pending = None
-        if not timings_info.get("disabled"):
-            durations = {
-                record["journey"]: record["elapsed_seconds"]
-                for lane in lanes
-                for record in lane["records"]
-                if record["status"] == "passed"
-            }
-            if durations:
-                history_pending = durations
-        pending_publication = {
-            "report": report_pending,
-            "history": history_pending,
-        }
+        # Core execution ends after lanes join. Teardown, fixture verification,
+        # validation, and publication happen in deterministic bounded phases
+        # below so the normal cleanup grace starts at cleanup and never before
+        # expensive result validation.
     except BaseException as error:
         core_error = error
     finally:
-        cancelled_before_cleanup = bool(
-            stop_event.is_set()
-            or (core_error is not None and isinstance(core_error, RunCancelled))
-        )
-        cleanup_deadline = (
-            shared_cleanup_deadline
-            if shared_cleanup_deadline is not None
-            else time.monotonic() + cleanup_grace
-        )
+        if shared_cleanup_deadline is None:
+            shared_cleanup_deadline = time.monotonic() + cleanup_grace
+        cleanup_deadline = shared_cleanup_deadline
         remaining_cleanup = max(0.0, cleanup_deadline - time.monotonic())
         phase1_deadline = min(
             cleanup_deadline,
@@ -5276,7 +5152,16 @@ def run(cancel_event=None):
         unresolved_children = []
         unresolved_simulators = []
         cleanup_errors = []
-        stop_event.set()
+        pre_verify_stop_errors = []
+        if core_error is not None and (
+            isinstance(core_error, RunCancelled)
+            or stop_event.is_set()
+            or any(
+                lane.get("thread") is not None and lane["thread"].is_alive()
+                for lane in lanes
+            )
+        ):
+            stop_event.set()
         for lane in lanes:
             thread = lane.get("thread")
             if thread is not None and not _join_thread_bounded(
@@ -5291,13 +5176,11 @@ def run(cancel_event=None):
             )
         )
         try:
-            unresolved_children.extend(stop_lane_servers(phase1_deadline))
+            pre_verify_stop_errors = stop_lane_servers(phase1_deadline)
         except Exception as error:
-            cleanup_errors.append(f"server shutdown failed: {error}")
-        try:
-            stack.close()
-        except Exception as error:
-            cleanup_errors.append(f"fixture close failed: {error}")
+            pre_verify_stop_errors = [f"fixture server shutdown failed: {error}"]
+        unresolved_children.extend(pre_verify_stop_errors)
+
         with owned_simulators_lock:
             reconciliation_issues = list(reconciliation_unresolved)
             owned_snapshot = list(owned_simulators)
@@ -5325,7 +5208,8 @@ def run(cancel_event=None):
             else:
                 unresolved_simulators.append(owned_udid)
                 cleanup_errors.append(
-                    f"owned simulator {owned_udid} not deleted: {report['error']}"
+                    f"owned simulator {owned_udid} not deleted: "
+                    f"{report['error']}"
                 )
                 print(
                     f"ERROR: unresolved disposable simulator {owned_udid}: "
@@ -5333,6 +5217,80 @@ def run(cancel_event=None):
                     file=sys.stderr,
                     flush=True,
                 )
+        if (
+            core_error is None
+            and not stop_event.is_set()
+            and not pre_verify_stop_errors
+        ):
+            for lane in lanes:
+                planned = lane["journeys"]
+                complete_lane = (
+                    not lane["failures"]
+                    and not lane["cancelled"]
+                    and len(lane["records"]) == len(planned)
+                    and all(
+                        record["status"] == "passed"
+                        for record in lane["records"]
+                    )
+                    and set(lane["passed"]) == set(planned)
+                )
+                fixture = lane.get("fixture")
+                if complete_lane and fixture is not None:
+                    try:
+                        fixture.verify(planned)
+                        lane["fixture_verified"] = True
+                        lane["fixture_error"] = None
+                    except Exception as error:
+                        lane["fixture_verified"] = False
+                        lane["fixture_error"] = str(error)
+                        lane["failures"].append(
+                            f"fixture verification failed "
+                            f"(lane {lane['lane']}): {error}"
+                        )
+                else:
+                    lane["fixture_verified"] = False
+                    if lane["failures"] or lane["cancelled"]:
+                        lane["fixture_error"] = "skipped due to journey failures"
+                    else:
+                        lane["fixture_error"] = (
+                            "lane did not complete all journeys"
+                        )
+        else:
+            for lane in lanes:
+                lane["fixture_verified"] = False
+                if core_error is not None or stop_event.is_set():
+                    lane["fixture_error"] = (
+                        "fixture not verified due to cancellation or early exit"
+                    )
+                elif pre_verify_stop_errors:
+                    lane["fixture_error"] = (
+                        "fixture server shutdown did not complete before verification"
+                    )
+                elif lane["fixture_error"] is None:
+                    lane["fixture_error"] = "lane did not complete all journeys"
+
+        for lane in lanes:
+            fixture = lane.get("fixture")
+            if not lane["fixture_events"] and fixture is not None:
+                try:
+                    lane["fixture_events"] = {
+                        account.username: list(account.events)
+                        for account in fixture.accounts.values()
+                        if account.events
+                    }
+                except Exception:
+                    lane["fixture_events"] = {}
+            if len(lanes) == 1:
+                print("Fixture events:", lane["fixture_events"])
+            else:
+                print(
+                    f"Fixture events (lane {lane['lane']}):",
+                    lane["fixture_events"],
+                )
+        try:
+            stack.close()
+        except Exception as error:
+            cleanup_errors.append(f"fixture close failed: {error}")
         for process, label in active_children.snapshot():
             entry = (
                 f"pid={getattr(process, 'pid', '?')} "
@@ -5341,268 +5299,569 @@ def run(cancel_event=None):
             )
             if entry not in unresolved_children:
                 unresolved_children.append(entry)
-        if core_error is not None and evidence is None:
-            failure_message = str(core_error).strip() or core_error.__class__.__name__
-            failure_status = (
-                "cancelled" if cancelled_before_cleanup else "failed"
-            )
-            _append_missing_journey_records(
-                lanes,
-                partition_config["id"] if partition_config is not None else None,
-                run_evidence_dir,
-                derived_data,
-                run_id,
-                failure_message,
-                failure_status == "cancelled",
-            )
-            for lane in lanes:
-                if not lane["fixture_verified"] and lane["fixture_error"] is None:
-                    lane["fixture_error"] = "fixture not verified due to early exit"
-            failure_records = [
-                record for lane in lanes for record in lane["records"]
-            ]
-            failure_total = time.monotonic() - run_started
-            failure_resets = sum(lane["resets_seconds"] for lane in lanes)
-            failure_invocations = sum(
-                lane["invocation_seconds"] for lane in lanes
-            )
-            failure_xctest = sum(lane["xctest_seconds"] for lane in lanes)
-            failure_critical = max(
-                (lane["elapsed_seconds"] for lane in lanes), default=0.0
-            )
-            failure_overhead = sum(
-                float(record["elapsed_seconds"])
-                - (
-                    float(record["xctest_seconds"])
-                    if record["xctest_seconds"] is not None
-                    else 0.0
-                )
-                for record in failure_records
-            )
-            evidence = build_evidence_document(
-                status=failure_status,
-                failures=[failure_message] + list(cleanup_errors),
-                complete=False,
-                total_seconds=failure_total,
-                resets_seconds=failure_resets,
-                invocations_seconds=failure_invocations,
-                xctest_seconds=failure_xctest,
-                critical_path_seconds=failure_critical,
-                process_overhead_seconds=failure_overhead,
-                xcresult_validation=0.0,
-            )
-        if (
-            core_error is not None
-            and evidence is not None
-            and evidence.get("status") == "passed"
-        ):
-            evidence["status"] = "failed"
-            evidence["complete"] = False
-            evidence["failures"] = list(evidence.get("failures", [])) + [
-                str(core_error)
-            ]
-        published_successfully = False
-        if evidence is not None and evidence.get("status") == "passed":
-            if (
-                core_error is not None
-                or unresolved_children
-                or unresolved_simulators
-                or cleanup_errors
-            ):
-                details = list(cleanup_errors)
-                for child in unresolved_children:
-                    details.append(f"unresolved child {child}")
-                for udid in unresolved_simulators:
-                    details.append(f"unresolved simulator {udid}")
-                evidence["status"] = "failed"
-                evidence["complete"] = False
-                evidence["failures"] = list(evidence.get("failures", [])) + [
-                    "UI cleanup failed before publishing passing evidence: "
-                    + "; ".join(details or ["cleanup not confirmed"])
-                ]
-            else:
-                publication_failure = None
-                if receipt_path is not None:
-                    try:
-                        write_run_receipt_atomic(
-                            receipt_path, receipt_run_id, True, [], []
-                        )
-                    except OSError as error:
-                        publication_failure = (
-                            "run receipt write failed before publishing passing "
-                            f"evidence: {error}"
-                        )
-                evidence_file_written = False
-                if publication_failure is None:
-                    try:
-                        ui_evidence.write_evidence(evidence_path, evidence)
-                        evidence_file_written = True
-                    except OSError as error:
-                        publication_failure = (
-                            f"Unable to write UI evidence {evidence_path}: {error}"
-                        )
-                report_written = False
-                report_pending = (
-                    pending_publication.get("report")
-                    if pending_publication is not None
-                    else None
-                )
-                if publication_failure is None and report_pending is not None:
-                    try:
-                        ui_partition.write_partition_report(
-                            report_pending["report_path"],
-                            partition_config,
-                            report_pending["selected"],
-                            report_pending["executed"],
-                            report_pending["passed"],
-                            report_pending["enumerated"],
-                            report_pending["full_union_verified"],
-                            root=repository_root,
-                        )
-                        report_written = True
-                    except Exception as error:
-                        publication_failure = (
-                            f"Unable to write UI partition report: {error}"
-                        )
-                if publication_failure is None:
-                    published_successfully = True
-                    print(
-                        f"UI evidence: {_display_path(evidence_path)}",
-                        flush=True,
-                    )
-                    if report_written:
-                        print(
-                            "UI partition report: "
-                            f"{_display_path(report_pending['report_path'])}",
-                            flush=True,
-                        )
-                    history_pending = (
-                        pending_publication.get("history")
-                        if pending_publication is not None
-                        else None
-                    )
-                    if history_pending:
-                        try:
-                            ui_scheduler.write_history(
-                                timings_info.get("path"),
-                                history_pending,
-                                known_journeys=expected_journeys,
-                            )
-                        except Exception as error:
-                            print(
-                                "Note: could not update UI timing history: "
-                                f"{error}",
-                                flush=True,
-                            )
-                else:
-                    cleanup_errors.append(publication_failure)
-                    if evidence_file_written:
-                        try:
-                            Path(evidence_path).unlink()
-                        except OSError:
-                            pass
-                    if report_pending is not None:
-                        try:
-                            ui_partition.remove_stale_report(
-                                report_pending["report_path"],
-                                root=repository_root,
-                                lane_id=partition_config["id"],
-                            )
-                        except Exception as error:
-                            cleanup_errors.append(
-                                "could not remove UI partition report after "
-                                f"publication failure: {error}"
-                            )
-                    if receipt_path is not None:
-                        try:
-                            write_run_receipt_atomic(
-                                receipt_path,
-                                receipt_run_id,
-                                False,
-                                unresolved_children,
-                                unresolved_simulators,
-                            )
-                        except OSError as error:
-                            cleanup_errors.append(
-                                f"run receipt write failed: {error}"
-                            )
-                    evidence["status"] = "failed"
-                    evidence["complete"] = False
-                    evidence["failures"] = list(evidence.get("failures", [])) + [
-                        publication_failure
-                    ]
-        if evidence is not None and not published_successfully:
-            if evidence.get("status") == "passed":
-                evidence["status"] = "failed"
-                evidence["complete"] = False
-                evidence["failures"] = list(evidence.get("failures", [])) + [
-                    "passing evidence was not published"
-                ]
-            failures_list = list(evidence.get("failures", []))
-            for error_text in cleanup_errors:
-                if not any(error_text in item for item in failures_list):
-                    failures_list.append(f"cleanup: {error_text}")
-            evidence["failures"] = failures_list
-            try:
-                ui_evidence.write_evidence(evidence_path, evidence)
-                print(
-                    f"UI evidence: {_display_path(evidence_path)}",
-                    flush=True,
-                )
-            except OSError as error:
-                cleanup_errors.append(
-                    f"Unable to write UI evidence {evidence_path}: {error}"
-                )
-            if partition_config is not None:
-                try:
-                    ui_partition.remove_stale_report(
-                        partition_config["report_path"],
-                        root=repository_root,
-                        lane_id=partition_config["id"],
-                    )
-                except Exception as error:
-                    cleanup_errors.append(
-                        "could not remove partition report after failure: "
-                        f"{error}"
-                    )
-        cleanup_confirmed = (
+        resources_clean = (
             not unresolved_children
             and not unresolved_simulators
             and not cleanup_errors
         )
+        if receipt_path is not None:
+            try:
+                write_run_receipt_atomic(
+                    receipt_path,
+                    receipt_run_id,
+                    resources_clean,
+                    unresolved_children,
+                    unresolved_simulators,
+                )
+            except OSError as error:
+                cleanup_errors.append(f"run receipt write failed: {error}")
+                resources_clean = False
+
+    # Post-teardown evidence build, validation, publication and honest failure.
+    failures = []
+    for lane in lanes:
+        failures.extend(lane["failures"])
+    failures.extend(pre_verify_stop_errors)
+    if stop_event.is_set() and not any(
+        lane["cancelled"] or lane["records"] for lane in lanes
+    ):
+        failures.append("UI run cancelled before journeys started")
+    if signal_received:
+        failures.append(
+            "UI run interrupted by signal "
+            + ", ".join(sorted({str(signum) for signum in signal_received}))
+        )
+    if stop_event.is_set() and not failures:
+        failures.append("UI run cancelled")
+    all_record_journeys = [
+        record["journey"] for lane in lanes for record in lane["records"]
+    ]
+    if len(set(all_record_journeys)) != len(all_record_journeys):
+        failures.append("duplicate journey evidence records detected")
+    executed_flat = [
+        journey for lane in lanes for journey in lane["executed"]
+    ]
+    planned_flat = [journey for lane in lanes for journey in lane["journeys"]]
+    if not failures and sorted(executed_flat) != sorted(planned_flat):
+        failures.append(
+            "executed journeys mismatch: "
+            f"expected {sorted(planned_flat)}, observed {sorted(executed_flat)}"
+        )
+    if not failures:
+        for lane in lanes:
+            if not lane["fixture_verified"]:
+                failures.append(
+                    f"fixture verification missing (lane {lane['lane']})"
+                )
+    cancelled_run = bool(
+        signal_received
+        or stop_event.is_set()
+        or isinstance(core_error, RunCancelled)
+        or any(lane["cancelled"] for lane in lanes)
+    )
+    failure_messages = list(failures)
+    if core_error is not None:
+        core_message = str(core_error).strip() or core_error.__class__.__name__
+        if not any(core_message in item for item in failure_messages):
+            failure_messages.insert(0, core_message)
+    if core_error is not None or failures:
+        _append_missing_journey_records(
+            lanes,
+            partition_config["id"] if partition_config is not None else None,
+            run_evidence_dir,
+            derived_data,
+            run_id,
+            "; ".join(failure_messages),
+            cancelled_run,
+        )
+    for lane in lanes:
+        if not lane["fixture_verified"] and lane["fixture_error"] is None:
+            lane["fixture_error"] = "fixture not verified due to early exit"
+
+    total_seconds = time.monotonic() - run_started
+    resets_seconds = sum(lane["resets_seconds"] for lane in lanes)
+    invocations_seconds = sum(
+        lane["invocation_seconds"] for lane in lanes
+    )
+    xctest_seconds = sum(lane["xctest_seconds"] for lane in lanes)
+    critical_path_seconds = max(
+        (lane["elapsed_seconds"] for lane in lanes), default=0.0
+    )
+    records_all = [
+        record for lane in lanes for record in lane["records"]
+    ]
+    process_overhead_seconds = sum(
+        float(record["elapsed_seconds"])
+        - (
+            float(record["xctest_seconds"])
+            if record["xctest_seconds"] is not None
+            else 0.0
+        )
+        for record in records_all
+    )
+    if len(lanes) == 1:
+        print(
+            "UI harness timing: "
+            f"build={build_seconds:.1f}s "
+            f"enumeration={enumeration_seconds:.1f}s "
+            f"resets={resets_seconds:.1f}s "
+            f"invocations={invocations_seconds:.1f}s "
+            f"xctest={xctest_seconds:.1f}s total={total_seconds:.1f}s",
+            flush=True,
+        )
+    else:
+        print(
+            "UI harness timing: "
+            f"build={build_seconds:.1f}s "
+            f"enumeration={enumeration_seconds:.1f}s "
+            f"resets={resets_seconds:.1f}s "
+            f"invocations={invocations_seconds:.1f}s "
+            f"xctest={xctest_seconds:.1f}s total={total_seconds:.1f}s "
+            f"lanes={len(lanes)} "
+            f"critical_path={critical_path_seconds:.1f}s "
+            f"overhead={process_overhead_seconds:.1f}s",
+            flush=True,
+        )
+
+    initial_failures = list(failure_messages)
+    for error_text in cleanup_errors:
+        if not any(error_text in item for item in initial_failures):
+            initial_failures.append(f"cleanup: {error_text}")
+    initial_status = "passed"
+    if (
+        core_error is not None
+        or failures
+        or not resources_clean
+        or cleanup_errors
+    ):
+        initial_status = "cancelled" if cancelled_run else "failed"
+    evidence = build_evidence_document(
+        status=initial_status,
+        failures=initial_failures,
+        complete=initial_status == "passed"
+        and partition_config is None,
+        total_seconds=total_seconds,
+        resets_seconds=resets_seconds,
+        invocations_seconds=invocations_seconds,
+        xctest_seconds=xctest_seconds,
+        critical_path_seconds=critical_path_seconds,
+        process_overhead_seconds=process_overhead_seconds,
+        xcresult_validation=0.0,
+    )
+
+    def xcresult_command_runner(command, timeout, label):
+        try:
+            result = run_bounded_command(
+                command,
+                env=os.environ,
+                label=label,
+                timeout=timeout,
+                progress_interval=max(timeout * 2.0, 3600.0),
+                terminate_grace=command_terminate_grace,
+                output_stream=io.StringIO(),
+                cancel_event=stop_event,
+                process_registry=active_children,
+            )
+        except Exception as error:
+            if stop_event.is_set() or signal_received:
+                raise ui_evidence.XcresultCancelled(
+                    f"{label} was cancelled"
+                ) from error
+            completed = subprocess.CompletedProcess(
+                command, 1, "", f"{label} failed: {error}"
+            )
+            return completed
+        if result.cancelled or stop_event.is_set() or signal_received:
+            raise ui_evidence.XcresultCancelled(f"{label} was cancelled")
+        if result.timed_out:
+            completed = subprocess.CompletedProcess(
+                command, 124, "", f"{label} timed out after {timeout:g}s"
+            )
+            completed.timed_out = True
+            return completed
+        return subprocess.CompletedProcess(
+            command, result.returncode, result.output or "", ""
+        )
+
+    def active_child_entries():
+        return [
+            (
+                f"pid={getattr(process, 'pid', '?')} "
+                f"pgid={getattr(process, 'pid', '?')} label={label} "
+                "reason=still owned"
+            )
+            for process, label in active_children.snapshot()
+        ]
+
+    def record_post_cleanup_children(stage):
+        nonlocal resources_clean
+        entries = active_child_entries()
+        if not entries:
+            return False
+        added = []
+        for entry in entries:
+            if entry not in unresolved_children:
+                unresolved_children.append(entry)
+                added.append(entry)
+            cleanup_errors.append(
+                f"owned child process still active after {stage}: {entry}"
+            )
+        resources_clean = False
+        if receipt_path is not None:
+            try:
+                write_run_receipt_atomic(
+                    receipt_path,
+                    receipt_run_id,
+                    False,
+                    unresolved_children,
+                    unresolved_simulators,
+                )
+            except OSError as error:
+                cleanup_errors.append(
+                    f"run receipt update failed after {stage}: {error}"
+                )
+        return bool(added)
+
+    runtime_failures = list(failures)
+    cancellation_detected = cancelled_run
+    published_successfully = False
+    post_publication_errors = []
+
+    def revoke_successful_publication(status, reason):
+        nonlocal published_successfully
         if not published_successfully:
-            if receipt_path is not None:
-                try:
-                    write_run_receipt_atomic(
-                        receipt_path,
-                        receipt_run_id,
-                        cleanup_confirmed,
-                        unresolved_children,
-                        unresolved_simulators,
+            return
+        published_successfully = False
+        try:
+            Path(evidence_path).unlink()
+        except FileNotFoundError:
+            pass
+        except OSError as error:
+            post_publication_errors.append(
+                f"could not remove evidence after {reason}: {error}"
+            )
+        if report_pending is not None:
+            try:
+                ui_partition.remove_stale_report(
+                    report_pending["report_path"],
+                    root=repository_root,
+                    lane_id=partition_config["id"],
+                )
+            except Exception as error:
+                post_publication_errors.append(
+                    "could not remove partition report after "
+                    f"{reason}: {error}"
+                )
+        evidence["status"] = status
+        evidence["complete"] = False
+        evidence["failures"] = list(evidence.get("failures", [])) + [reason]
+
+    def write_non_passing_evidence():
+        if evidence.get("status") == "passed":
+            cancelling = bool(
+                cancellation_detected
+                or stop_event.is_set()
+                or signal_received
+            )
+            evidence["status"] = "cancelled" if cancelling else "failed"
+            evidence["complete"] = False
+        try:
+            ui_evidence.write_evidence(evidence_path, evidence)
+            print(
+                f"UI evidence: {_display_path(evidence_path)}",
+                flush=True,
+            )
+        except Exception as error:
+            post_publication_errors.append(
+                f"Unable to write UI evidence {evidence_path}: {error}"
+            )
+        if partition_config is not None:
+            try:
+                ui_partition.remove_stale_report(
+                    partition_config["report_path"],
+                    root=repository_root,
+                    lane_id=partition_config["id"],
+                )
+            except Exception as error:
+                post_publication_errors.append(
+                    "could not remove partition report after failure: "
+                    f"{error}"
+                )
+
+    if evidence.get("status") == "passed":
+        if stop_event.is_set() or signal_received:
+            cancellation_detected = True
+            evidence["status"] = "cancelled"
+            evidence["complete"] = False
+            evidence["failures"] = list(evidence.get("failures", [])) + [
+                "UI run cancelled before evidence validation"
+            ]
+        else:
+            validation_started = time.monotonic()
+            try:
+                validation_summary = ui_evidence.validate_run_evidence(
+                    evidence,
+                    manifest,
+                    require_passed=True,
+                    require_complete=(partition_config is None),
+                    root=os.getcwd(),
+                    require_files=True,
+                    xcresult_timeout=xcresult_timeout,
+                    cancel_event=stop_event,
+                    command_runner=xcresult_command_runner,
+                )
+                validation_elapsed = time.monotonic() - validation_started
+                xcresult_validation_seconds = float(
+                    validation_summary.get(
+                        "xcresult_validation_seconds", validation_elapsed
                     )
-                except OSError as error:
-                    cleanup_errors.append(f"run receipt write failed: {error}")
-                    cleanup_confirmed = False
-        elif not cleanup_confirmed:
-            if receipt_path is not None:
-                try:
-                    write_run_receipt_atomic(
-                        receipt_path,
-                        receipt_run_id,
-                        False,
-                        unresolved_children,
-                        unresolved_simulators,
+                )
+                evidence["timing"]["xcresult_validation_seconds"] = round(
+                    xcresult_validation_seconds, 3
+                )
+                evidence["timing"]["evidence_validation_seconds"] = round(
+                    validation_elapsed, 3
+                )
+                if stop_event.is_set() or signal_received:
+                    cancellation_detected = True
+                    evidence["status"] = "cancelled"
+                    evidence["complete"] = False
+                    evidence["failures"] = list(
+                        evidence.get("failures", [])
+                    ) + ["UI run cancelled during evidence validation"]
+                else:
+                    print(
+                        "UI evidence validation: "
+                        f"total={validation_elapsed:.1f}s "
+                        f"xcresulttool={xcresult_validation_seconds:.1f}s",
+                        flush=True,
                     )
-                except OSError as error:
-                    cleanup_errors.append(f"run receipt write failed: {error}")
-        _restore_cancel_handlers(previous_handlers)
-        if not cleanup_confirmed:
-            details = list(cleanup_errors)
-            for child in unresolved_children:
-                details.append(f"unresolved child {child}")
-            for udid in unresolved_simulators:
-                details.append(f"unresolved simulator {udid}")
-            cleanup_failure = "UI cleanup failed: " + "; ".join(details)
+            except ui_evidence.XcresultCancelled as error:
+                cancellation_detected = True
+                evidence["status"] = "cancelled"
+                evidence["complete"] = False
+                evidence["failures"] = list(evidence.get("failures", [])) + [
+                    f"UI evidence validation cancelled: {error}"
+                ]
+            except Exception as error:
+                cancelling = bool(stop_event.is_set() or signal_received)
+                if cancelling:
+                    cancellation_detected = True
+                evidence["status"] = "cancelled" if cancelling else "failed"
+                evidence["complete"] = False
+                detail = (
+                    f"UI evidence validation failed: {error}"
+                    if isinstance(error, ui_evidence.EvidenceError)
+                    else f"UI evidence validation error: {error}"
+                )
+                runtime_failures.append(detail)
+                evidence["failures"] = list(runtime_failures)
+        if record_post_cleanup_children("evidence validation"):
+            if evidence.get("status") == "passed":
+                evidence["status"] = "cancelled" if (
+                    stop_event.is_set() or signal_received
+                ) else "failed"
+                evidence["complete"] = False
+                evidence["failures"] = list(evidence.get("failures", [])) + [
+                    "owned tool process remained after evidence validation"
+                ]
+
+    report_pending = None
+    if partition_config is not None:
+        selected_for_report = list(partition_config["journeys"])
+        executed_set = {
+            journey for lane in lanes for journey in lane["executed"]
+        }
+        passed_set = {
+            journey for lane in lanes for journey in lane["passed"]
+        }
+        report_pending = {
+            "report_path": partition_config["report_path"],
+            "selected": selected_for_report,
+            "executed": [
+                journey
+                for journey in selected_for_report
+                if journey in executed_set
+            ],
+            "passed": [
+                journey
+                for journey in selected_for_report
+                if journey in passed_set
+            ],
+            "enumerated": sorted(enumerated),
+            "full_union_verified": full_union_verified,
+        }
+    history_pending = None
+    if not timings_info.get("disabled"):
+        durations = {
+            record["journey"]: record["elapsed_seconds"]
+            for lane in lanes
+            for record in lane["records"]
+            if record["status"] == "passed"
+        }
+        if durations:
+            history_pending = durations
+    pending_publication = {
+        "report": report_pending,
+        "history": history_pending,
+    }
+    if evidence.get("status") == "passed":
+        if stop_event.is_set() or signal_received:
+            cancellation_detected = True
+            evidence["status"] = "cancelled"
+            evidence["complete"] = False
+            evidence["failures"] = list(evidence.get("failures", [])) + [
+                "UI run cancelled before publication"
+            ]
+        else:
+            publication_failure = None
+            evidence_file_written = False
+            report_written = False
+            try:
+                ui_evidence.write_evidence(evidence_path, evidence)
+                evidence_file_written = True
+            except Exception as error:
+                publication_failure = (
+                    f"Unable to write UI evidence {evidence_path}: {error}"
+                )
+            if stop_event.is_set() or signal_received:
+                cancellation_detected = True
+            if publication_failure is None and cancellation_detected:
+                publication_failure = "UI run cancelled during evidence publication"
+            if publication_failure is None and report_pending is not None:
+                try:
+                    ui_partition.write_partition_report(
+                        report_pending["report_path"],
+                        partition_config,
+                        report_pending["selected"],
+                        report_pending["executed"],
+                        report_pending["passed"],
+                        report_pending["enumerated"],
+                        report_pending["full_union_verified"],
+                        root=repository_root,
+                    )
+                    report_written = True
+                except Exception as error:
+                    publication_failure = (
+                        f"Unable to write UI partition report: {error}"
+                    )
+            if stop_event.is_set() or signal_received:
+                cancellation_detected = True
+            if publication_failure is None and cancellation_detected:
+                publication_failure = (
+                    "UI run cancelled during partition report publication"
+                )
+            if publication_failure is None:
+                history_pending = (
+                    pending_publication.get("history")
+                    if pending_publication is not None
+                    else None
+                )
+                if history_pending:
+                    try:
+                        ui_scheduler.write_history(
+                            timings_info.get("path"),
+                            history_pending,
+                            known_journeys=expected_journeys,
+                        )
+                    except Exception as error:
+                        print(
+                            "Note: could not update UI timing history: "
+                            f"{error}",
+                            flush=True,
+                        )
+            if stop_event.is_set() or signal_received:
+                cancellation_detected = True
+            if publication_failure is None and cancellation_detected:
+                publication_failure = "UI run cancelled during publication"
+            if publication_failure is None:
+                published_successfully = True
+                print(
+                    f"UI evidence: {_display_path(evidence_path)}",
+                    flush=True,
+                )
+                if report_written:
+                    print(
+                        "UI partition report: "
+                        f"{_display_path(report_pending['report_path'])}",
+                        flush=True,
+                    )
+            if publication_failure is not None:
+                if evidence_file_written:
+                    try:
+                        Path(evidence_path).unlink()
+                    except FileNotFoundError:
+                        pass
+                    except OSError as error:
+                        post_publication_errors.append(
+                            "could not remove evidence after publication "
+                            f"failure: {error}"
+                        )
+                if report_written:
+                    try:
+                        ui_partition.remove_stale_report(
+                            report_pending["report_path"],
+                            root=repository_root,
+                            lane_id=partition_config["id"],
+                        )
+                    except Exception as error:
+                        post_publication_errors.append(
+                            "could not remove partition report after "
+                            f"publication failure: {error}"
+                        )
+                evidence["status"] = (
+                    "cancelled" if cancellation_detected else "failed"
+                )
+                evidence["complete"] = False
+                evidence["failures"] = list(evidence.get("failures", [])) + [
+                    publication_failure
+                ]
+                runtime_failures.append(publication_failure)
+
+    if published_successfully and (
+        stop_event.is_set() or signal_received
+    ):
+        cancellation_detected = True
+        revoke_successful_publication(
+            "cancelled", "UI run cancelled after publication"
+        )
+
+    if not published_successfully:
+        write_non_passing_evidence()
+
+    if published_successfully:
+        if stop_event.is_set() or signal_received:
+            cancellation_detected = True
+            revoke_successful_publication(
+                "cancelled", "UI run cancelled before return"
+            )
+        elif record_post_cleanup_children("publication"):
+            runtime_failures.append(
+                "UI cleanup failed after evidence publication"
+            )
+            revoke_successful_publication(
+                "failed",
+                "owned tool process remained after evidence publication",
+            )
+        if published_successfully:
+            if post_publication_errors:
+                raise RuntimeError(
+                    "UI evidence publication cleanup failed: "
+                    + "; ".join(post_publication_errors)
+                )
+            return
+        write_non_passing_evidence()
+
+    if cleanup_errors or unresolved_children or unresolved_simulators:
+        details = list(cleanup_errors)
+        for child in unresolved_children:
+            details.append(f"unresolved child {child}")
+        for udid in unresolved_simulators:
+            details.append(f"unresolved simulator {udid}")
+        cleanup_failure = "UI cleanup failed: " + "; ".join(details)
+    if post_publication_errors:
+        runtime_failures.extend(post_publication_errors)
+
     if cleanup_failure is not None:
         if core_error is not None:
             raise RuntimeError(
@@ -5611,6 +5870,18 @@ def run(cancel_event=None):
         raise RuntimeError(cleanup_failure)
     if core_error is not None:
         raise core_error
+    if runtime_failures:
+        raise RuntimeError(
+            "UI journeys failed: " + "; ".join(runtime_failures)
+        )
+    if cancellation_detected or stop_event.is_set() or signal_received:
+        raise RunCancelled("UI run cancelled")
+    if post_publication_errors:
+        raise RuntimeError(
+            "UI evidence publication failed: "
+            + "; ".join(post_publication_errors)
+        )
+    raise RuntimeError("UI run failed without a recorded cause")
 
 
 def main(argv=None):

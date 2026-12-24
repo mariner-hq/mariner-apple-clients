@@ -11,9 +11,11 @@ import json
 import math
 import os
 import re
+import signal
 import stat
 import subprocess
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -23,6 +25,10 @@ EVIDENCE_SCHEMA = 1
 EVIDENCE_KIND = "mariner-ui-evidence"
 XCRESULT_TOOL_TIMEOUT_ENV = "MARINER_UI_XCRESULT_TIMEOUT"
 DEFAULT_XCRESULT_TIMEOUT = 15.0
+
+
+class XcresultCancelled(RuntimeError):
+    """Raised when UI cancellation interrupts xcresult validation."""
 
 
 class EvidenceError(RuntimeError):
@@ -463,7 +469,145 @@ def _validate_record(record, manifest, partition_label, lane_count):
     }
 
 
-def _xcresult_tool(args, bundle_path, timeout, label):
+def _tool_group_gone(process, pgid):
+    if process.poll() is None:
+        return False
+    try:
+        os.killpg(pgid, 0)
+        return False
+    except ProcessLookupError:
+        return True
+    except PermissionError as error:
+        raise EvidenceError(
+            f"unable to confirm cleanup of owned xcresulttool process "
+            f"group {pgid}: {error}"
+        ) from error
+
+
+def _terminate_owned_tool_group(process, grace=1.0):
+    pgid = process.pid
+    if not isinstance(pgid, int) or pgid <= 0:
+        raise EvidenceError(f"invalid owned xcresulttool process group: {pgid!r}")
+    if _tool_group_gone(process, pgid):
+        return
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(pgid, sig)
+        except ProcessLookupError:
+            return
+        except PermissionError as error:
+            raise EvidenceError(
+                f"unable to terminate owned xcresulttool process group {pgid}: {error}"
+            ) from error
+        deadline = time.monotonic() + grace
+        while time.monotonic() < deadline:
+            if _tool_group_gone(process, pgid):
+                return
+            time.sleep(0.05)
+    if process.poll() is None:
+        try:
+            process.kill()
+        except (ProcessLookupError, PermissionError):
+            pass
+        try:
+            process.wait(timeout=grace)
+        except subprocess.TimeoutExpired:
+            pass
+    if not _tool_group_gone(process, pgid):
+        raise EvidenceError(
+            f"unable to confirm cleanup of owned xcresulttool process group {pgid}"
+        )
+
+
+def _run_cancellable_tool(command, timeout, label, cancel_event):
+    if cancel_event.is_set():
+        raise XcresultCancelled(f"{label} was cancelled before starting")
+    try:
+        process = subprocess.Popen(
+            command,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            bufsize=1,
+            start_new_session=True,
+        )
+    except OSError as error:
+        _fail(f"{label} failed to start: {error}")
+    stdout_chunks = []
+    stderr_chunks = []
+
+    def drain(stream, sink):
+        try:
+            while True:
+                chunk = stream.read(4096)
+                if not chunk:
+                    return
+                sink.append(chunk)
+        except (OSError, ValueError):
+            return
+
+    readers = [
+        threading.Thread(
+            target=drain, args=(process.stdout, stdout_chunks), daemon=True
+        ),
+        threading.Thread(
+            target=drain, args=(process.stderr, stderr_chunks), daemon=True
+        ),
+    ]
+    for reader in readers:
+        reader.start()
+    deadline = time.monotonic() + float(timeout)
+    try:
+        while process.poll() is None:
+            if cancel_event.is_set():
+                _terminate_owned_tool_group(process, grace=1.0)
+                raise XcresultCancelled(f"{label} was cancelled")
+            if time.monotonic() >= deadline:
+                _terminate_owned_tool_group(process, grace=1.0)
+                _fail(f"{label} timed out after {timeout:g}s")
+            time.sleep(0.05)
+        if not _tool_group_gone(process, process.pid):
+            _terminate_owned_tool_group(process, grace=1.0)
+        for reader in readers:
+            reader.join(timeout=1.0)
+    except (XcresultCancelled, EvidenceError):
+        raise
+    finally:
+        if process.poll() is None or not _tool_group_gone(process, process.pid):
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError, OSError):
+                pass
+            try:
+                process.wait(timeout=1.0)
+            except subprocess.TimeoutExpired:
+                pass
+        for reader, stream in zip(readers, (process.stdout, process.stderr)):
+            if reader.is_alive():
+                try:
+                    stream.close()
+                except (OSError, ValueError):
+                    pass
+            try:
+                reader.join(timeout=1.0)
+            except RuntimeError:
+                pass
+            try:
+                stream.close()
+            except (OSError, ValueError):
+                pass
+    if cancel_event.is_set():
+        raise XcresultCancelled(f"{label} was cancelled")
+    return subprocess.CompletedProcess(
+        command,
+        process.returncode,
+        stdout="".join(stdout_chunks),
+        stderr="".join(stderr_chunks),
+    )
+
+
+def _xcresult_tool(args, bundle_path, timeout, label, *,
+                   cancel_event=None, command_runner=None):
     if (
         isinstance(timeout, bool)
         or not isinstance(timeout, (int, float))
@@ -471,6 +615,10 @@ def _xcresult_tool(args, bundle_path, timeout, label):
         or timeout <= 0
     ):
         _fail(f"{label} xcresulttool timeout must be a positive finite number")
+    if cancel_event is not None and cancel_event.is_set():
+        raise XcresultCancelled(
+            f"{label} xcresulttool {args} was cancelled before starting"
+        )
     command = [
         "xcrun",
         "xcresulttool",
@@ -481,24 +629,41 @@ def _xcresult_tool(args, bundle_path, timeout, label):
         str(bundle_path),
         "--compact",
     ]
+    tool_label = f"{label} xcresulttool {args}"
     try:
-        completed = subprocess.run(
-            command,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            timeout=float(timeout),
-            check=False,
-        )
+        if command_runner is not None:
+            completed = command_runner(command, float(timeout), tool_label)
+        elif cancel_event is not None:
+            completed = _run_cancellable_tool(
+                command, float(timeout), tool_label, cancel_event
+            )
+        else:
+            completed = subprocess.run(
+                command,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                timeout=float(timeout),
+                check=False,
+            )
     except subprocess.TimeoutExpired as error:
-        _fail(f"{label} xcresulttool {args} timed out after {timeout:g}s")
+        _fail(f"{tool_label} timed out after {timeout:g}s")
+    except XcresultCancelled:
+        raise
+    except EvidenceError:
+        raise
     except OSError as error:
-        _fail(f"{label} xcresulttool {args} failed to start: {error}")
+        _fail(f"{tool_label} failed to start: {error}")
+    if getattr(completed, "cancelled", False):
+        raise XcresultCancelled(f"{tool_label} was cancelled")
+    if getattr(completed, "timed_out", False):
+        _fail(f"{tool_label} timed out after {timeout:g}s")
+    if cancel_event is not None and cancel_event.is_set():
+        raise XcresultCancelled(f"{tool_label} was cancelled")
     if completed.returncode != 0:
         detail = (completed.stderr or completed.stdout or "").strip()
         message = (
-            f"{label} xcresulttool {args} exited with status "
-            f"{completed.returncode}"
+            f"{tool_label} exited with status {completed.returncode}"
         )
         if detail:
             message += f": {detail}"
@@ -506,11 +671,13 @@ def _xcresult_tool(args, bundle_path, timeout, label):
     try:
         payload = json.loads(completed.stdout)
     except (TypeError, ValueError) as error:
-        _fail(f"{label} xcresulttool {args} returned invalid JSON: {error}")
+        _fail(f"{tool_label} returned invalid JSON: {error}")
     _require(
         isinstance(payload, dict),
-        f"{label} xcresulttool {args} output must be a JSON object",
+        f"{tool_label} output must be a JSON object",
     )
+    if cancel_event is not None and cancel_event.is_set():
+        raise XcresultCancelled(f"{tool_label} was cancelled")
     return payload
 
 
@@ -601,8 +768,11 @@ def _xcresult_test_cases(payload, label):
 
 
 def validate_xcresult_bundle(bundle_path, expected_journeys, *,
-                             timeout=DEFAULT_XCRESULT_TIMEOUT):
+                             timeout=DEFAULT_XCRESULT_TIMEOUT,
+                             cancel_event=None, command_runner=None):
     """Verify bundle test identity and passing counts with bounded xcresulttool."""
+    if cancel_event is not None and cancel_event.is_set():
+        raise XcresultCancelled("xcresult bundle validation was cancelled")
     expected = list(expected_journeys)
     _require(
         expected
@@ -628,14 +798,20 @@ def validate_xcresult_bundle(bundle_path, expected_journeys, *,
     )
     started = time.monotonic()
     summary_payload = _xcresult_tool(
-        "summary", bundle, timeout, f"Result bundle {bundle.name}"
+        "summary", bundle, timeout, f"Result bundle {bundle.name}",
+        cancel_event=cancel_event, command_runner=command_runner,
     )
+    if cancel_event is not None and cancel_event.is_set():
+        raise XcresultCancelled("xcresult bundle validation was cancelled")
     _xcresult_summary_counts(
         summary_payload, len(expected), f"Result bundle {bundle.name}"
     )
     tests_payload = _xcresult_tool(
-        "tests", bundle, timeout, f"Result bundle {bundle.name}"
+        "tests", bundle, timeout, f"Result bundle {bundle.name}",
+        cancel_event=cancel_event, command_runner=command_runner,
     )
+    if cancel_event is not None and cancel_event.is_set():
+        raise XcresultCancelled("xcresult bundle validation was cancelled")
     cases = _xcresult_test_cases(tests_payload, f"Result bundle {bundle.name}")
     identities = [name for name, _ in cases]
     _require(
@@ -660,6 +836,8 @@ def validate_xcresult_bundle(bundle_path, expected_journeys, *,
             result == "Passed",
             f"result bundle {bundle.name} test {name} result is {result!r}, not Passed",
         )
+    if cancel_event is not None and cancel_event.is_set():
+        raise XcresultCancelled("xcresult bundle validation was cancelled")
     return {
         "journey_count": len(expected),
         "elapsed_seconds": time.monotonic() - started,
@@ -669,8 +847,11 @@ def validate_xcresult_bundle(bundle_path, expected_journeys, *,
 
 def validate_run_evidence(evidence, expected_manifest, *, require_passed=True,
                           require_complete=None, root=None, require_files=False,
-                          xcresult_timeout=DEFAULT_XCRESULT_TIMEOUT):
+                          xcresult_timeout=DEFAULT_XCRESULT_TIMEOUT,
+                          cancel_event=None, command_runner=None):
     """Validate one invocation's evidence; return normalized summary data."""
+    if cancel_event is not None and cancel_event.is_set():
+        raise XcresultCancelled("UI evidence validation was cancelled")
     manifest, timing_model = _validate_manifest(evidence, expected_manifest)
     partition = _validate_partition_block(evidence, manifest)
     selection, requested, selected, complete = _validate_selection(
@@ -828,6 +1009,8 @@ def validate_run_evidence(evidence, expected_manifest, *, require_passed=True,
     if require_files:
         root_path = Path(root) if root is not None else Path(".")
         for journey, record in records.items():
+            if cancel_event is not None and cancel_event.is_set():
+                raise XcresultCancelled("UI evidence validation was cancelled")
             if record["status"] != "passed":
                 continue
             output_path = Path(record["output"]["path"])
@@ -862,13 +1045,20 @@ def validate_run_evidence(evidence, expected_manifest, *, require_passed=True,
                 bundle_path = root_path / bundle_path
             try:
                 bundle_validation = validate_xcresult_bundle(
-                    bundle_path, [journey], timeout=xcresult_timeout
+                    bundle_path, [journey], timeout=xcresult_timeout,
+                    cancel_event=cancel_event, command_runner=command_runner,
                 )
+            except XcresultCancelled:
+                raise
             except EvidenceError as error:
                 _fail(
                     f"result bundle validation failed for {journey}: {error}"
                 )
+            if cancel_event is not None and cancel_event.is_set():
+                raise XcresultCancelled("UI evidence validation was cancelled")
             xcresult_validation_seconds += bundle_validation["elapsed_seconds"]
+    if cancel_event is not None and cancel_event.is_set():
+        raise XcresultCancelled("UI evidence validation was cancelled")
     return {
         "run_id": evidence["run_id"],
         "schema": EVIDENCE_SCHEMA,

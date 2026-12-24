@@ -389,7 +389,7 @@ class TimeoutCleanupTests(unittest.TestCase):
             self.assertTrue(wait_until_not_alive(pid))
 
     def test_owned_simulator_guard_and_delete_only_owned(self):
-        with patch.object(ui_fixture.subprocess, "run") as run, patch.object(
+        with patch.object(ui_fixture, "run_bounded_command") as bounded, patch.object(
             ui_fixture, "simctl"
         ) as simctl:
             with self.assertRaisesRegex(RuntimeError, "owned"):
@@ -400,13 +400,20 @@ class TimeoutCleanupTests(unittest.TestCase):
                 ui_fixture.delete_owned_simulator(
                     "foreign", owned_udid="owned"
                 )
-            run.assert_not_called()
+            bounded.assert_not_called()
             simctl.assert_not_called()
-        with patch.object(ui_fixture.subprocess, "run") as run:
+        with patch.object(
+            ui_fixture,
+            "run_bounded_command",
+            return_value=ui_fixture.CommandResult(0, "", False, 0.01, None),
+        ) as bounded, patch.object(
+            ui_fixture,
+            "simctl",
+            return_value=json.dumps({"devices": {"rt": []}}),
+        ):
             ui_fixture.delete_owned_simulator("OWNED-SIM", owned_udid="OWNED-SIM")
-        run.assert_called_once()
         self.assertEqual(
-            run.call_args.args[0], ["xcrun", "simctl", "delete", "OWNED-SIM"]
+            bounded.call_args.args[0], ["xcrun", "simctl", "delete", "OWNED-SIM"]
         )
 
     def test_timeout_failure_cleans_owned_simulator_without_retry(self):
@@ -445,6 +452,7 @@ class TimeoutCleanupTests(unittest.TestCase):
 
         simctl_calls = []
         subprocess_calls = []
+        bounded_delete_calls = []
         invocations = []
 
         def fake_simctl(*args, **kwargs):
@@ -480,6 +488,9 @@ class TimeoutCleanupTests(unittest.TestCase):
 
         def fake_bounded(command, **kwargs):
             if "build-for-testing" in command:
+                return ui_fixture.CommandResult(0, "", False, 0.01, None)
+            if command[:3] == ["xcrun", "simctl", "delete"]:
+                bounded_delete_calls.append(list(command))
                 return ui_fixture.CommandResult(0, "", False, 0.01, None)
             invocations.append((list(command), kwargs["label"]))
             label = kwargs["label"]
@@ -539,7 +550,10 @@ class TimeoutCleanupTests(unittest.TestCase):
                 1,
             )
         self.assertIn(
-            ["xcrun", "simctl", "delete", "OWNED-SIM"], subprocess_calls
+            ["xcrun", "simctl", "delete", "OWNED-SIM"], bounded_delete_calls
+        )
+        self.assertNotIn(
+            ["xcrun", "simctl", "delete", "foreign"], bounded_delete_calls
         )
         self.assertNotIn(
             ["xcrun", "simctl", "delete", "foreign"], subprocess_calls
@@ -2350,9 +2364,11 @@ class FakeUiRuntime:
         self.events.append("reset")
 
     def fake_xcresult_validation(self, bundle_path, expected_journeys, *,
-                                 timeout=ui_evidence.DEFAULT_XCRESULT_TIMEOUT):
+                                 timeout=ui_evidence.DEFAULT_XCRESULT_TIMEOUT,
+                                 cancel_event=None, command_runner=None):
         result = fake_xcresult_validation(
-            bundle_path, expected_journeys, timeout=timeout
+            bundle_path, expected_journeys, timeout=timeout,
+            cancel_event=cancel_event, command_runner=command_runner,
         )
         self.xcresult_validation_calls.append(
             (str(bundle_path), list(expected_journeys), timeout)
@@ -2367,6 +2383,13 @@ class FakeUiRuntime:
             if self.build_factory is not None:
                 return self.build_factory(command, kwargs)
             return ui_fixture.CommandResult(0, "Build succeeded\n", False, 0.05, None)
+        if command[:3] == ["xcrun", "simctl", "delete"]:
+            self.delete_calls.append(command)
+            if self.fail_deletes:
+                return ui_fixture.CommandResult(
+                    7, "delete failed\n", False, 0.01, None
+                )
+            return ui_fixture.CommandResult(0, "", False, 0.01, None)
         journey = next(
             argument.rsplit("/", 1)[1]
             for argument in command
@@ -2477,7 +2500,8 @@ def working_directory(path):
 
 
 def fake_xcresult_validation(bundle_path, expected_journeys, *,
-                             timeout=ui_evidence.DEFAULT_XCRESULT_TIMEOUT):
+                             timeout=ui_evidence.DEFAULT_XCRESULT_TIMEOUT,
+                             cancel_event=None, command_runner=None):
     path = Path(bundle_path)
     if not path.is_dir() or not any(path.iterdir()):
         raise ui_evidence.EvidenceError(f"missing result bundle {path}")
@@ -4012,7 +4036,9 @@ class XcresultValidationTests(unittest.TestCase):
             evidence = make_synthetic_evidence(selected, width=1, root=temp)
             observed = []
 
-            def validator(bundle_path, expected, *, timeout=ui_evidence.DEFAULT_XCRESULT_TIMEOUT):
+            def validator(bundle_path, expected, *,
+                          timeout=ui_evidence.DEFAULT_XCRESULT_TIMEOUT,
+                          cancel_event=None, command_runner=None):
                 observed.append((str(bundle_path), list(expected), timeout))
                 self.assertEqual(len(list(expected)), 1)
                 return {"journey_count": 1, "elapsed_seconds": 0.25, "summary": {}}
@@ -4129,9 +4155,9 @@ class CancellationRecheckTests(unittest.TestCase):
 
     def test_delete_report_rejects_malformed_device_structures(self):
         with patch.object(
-            ui_fixture.subprocess,
-            "run",
-            return_value=subprocess.CompletedProcess(["xcrun"], 0),
+            ui_fixture,
+            "run_bounded_command",
+            return_value=ui_fixture.CommandResult(0, "", False, 0.01, None),
         ):
             for payload in (
                 json.dumps({"devices": {"rt": "bad"}}),
@@ -4744,6 +4770,907 @@ class CancellationRecheckTests(unittest.TestCase):
                     reader.join(timeout=1.0)
 
 
+class DeadlineCancellationRegressionTests(unittest.TestCase):
+    def _write_manifest(self, temp):
+        path = Path(temp) / "ui_partitions.json"
+        path.write_text(
+            json.dumps({
+                "schema": 1,
+                "partitions": [
+                    {"id": "ui-01", "journeys": list(JOURNEYS[:4])},
+                    {"id": "ui-02", "journeys": list(JOURNEYS[4:])},
+                ],
+            }),
+            encoding="utf-8",
+        )
+        return path
+
+    def _partition_env(self, temp, run_id, manifest_path):
+        canonical = (
+            Path(temp).resolve()
+            / ".build"
+            / "ci-evidence"
+            / "ui-01"
+            / "ui_partition_report.json"
+        )
+        env = temp_ui_environment(
+            temp,
+            GITHUB_ACTIONS="true",
+            MARINER_UI_PARTITION="ui-01",
+            MARINER_UI_PARTITION_REPORT=str(canonical),
+            MARINER_UI_PARTITIONS_FILE=str(manifest_path),
+            MARINER_UI_LANES="2",
+            MARINER_VERIFY_RUN_ID=run_id,
+            MARINER_UI_CLEANUP_GRACE="1.0",
+        )
+        return env, canonical
+
+    def _kill_if_alive(self, pid):
+        try:
+            os.kill(pid, 0)
+        except (ProcessLookupError, PermissionError):
+            return
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except OSError:
+            pass
+
+    def _cancel_after_pidfile(
+        self, pidfile, cancel, *, delay=0.05, min_lines=1
+    ):
+        seen = threading.Event()
+        stop = threading.Event()
+
+        def watch():
+            deadline = time.monotonic() + 5.0
+            while not stop.is_set() and time.monotonic() < deadline:
+                try:
+                    text = Path(pidfile).read_text(encoding="utf-8")
+                except OSError:
+                    text = ""
+                if len(text.strip().splitlines()) >= min_lines:
+                    seen.set()
+                    time.sleep(delay)
+                    cancel.set()
+                    return
+                time.sleep(0.01)
+
+        thread = threading.Thread(target=watch, daemon=True)
+        thread.start()
+
+        def cleanup():
+            stop.set()
+            thread.join(timeout=1.0)
+            try:
+                pid = int(Path(pidfile).read_text(encoding="utf-8").strip())
+            except (OSError, ValueError):
+                return
+            self._kill_if_alive(pid)
+
+        return seen, cleanup
+
+    def test_long_validation_does_not_consume_cleanup_grace(self):
+        with tempfile.TemporaryDirectory() as temp:
+            receipt_dir = Path(temp) / "leases"
+            receipt_name = "run-long-validation"
+            receipt_path = receipt_dir / f"{receipt_name}.json"
+            env = temp_ui_environment(
+                temp,
+                MARINER_UI_LANES="1",
+                MARINER_UI_TESTS=JOURNEYS[0],
+                MARINER_VERIFY_RUN_ID=receipt_name,
+                MARINER_UI_CLEANUP_GRACE="0.25",
+            )
+            runtime = FakeUiRuntime()
+            observed = {}
+
+            def slow_validator(
+                bundle_path,
+                expected_journeys,
+                *,
+                timeout=ui_evidence.DEFAULT_XCRESULT_TIMEOUT,
+                cancel_event=None,
+                command_runner=None,
+            ):
+                observed["deleted_before_validation"] = list(
+                    runtime.delete_calls
+                )
+                observed["receipt_during_validation"] = json.loads(
+                    receipt_path.read_text(encoding="utf-8")
+                )
+                time.sleep(0.5)
+                return fake_xcresult_validation(
+                    bundle_path,
+                    expected_journeys,
+                    timeout=timeout,
+                    cancel_event=cancel_event,
+                    command_runner=command_runner,
+                )
+
+            with patch.object(
+                ui_fixture, "RECEIPT_DIRECTORY", receipt_dir
+            ), patch.dict(os.environ, env, clear=True), runtime, patch.object(
+                ui_evidence,
+                "validate_xcresult_bundle",
+                side_effect=slow_validator,
+            ), contextlib.redirect_stdout(io.StringIO()):
+                ui_fixture.run()
+
+            self.assertEqual(
+                observed["deleted_before_validation"],
+                [["xcrun", "simctl", "delete", "OWNED-SIM-1"]],
+            )
+            self.assertTrue(
+                observed["receipt_during_validation"]["cleanup_confirmed"]
+            )
+            receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+            self.assertTrue(receipt["cleanup_confirmed"])
+            evidence_files = find_evidence_files(
+                os.path.join(temp, "evidence")
+            )
+            self.assertEqual(len(evidence_files), 1)
+            evidence = ui_evidence.load_evidence(evidence_files[0])
+            self.assertEqual(evidence["status"], "passed")
+            self.assertTrue(evidence["complete"])
+            self.assertGreaterEqual(
+                evidence["timing"]["evidence_validation_seconds"], 0.45
+            )
+
+    def test_cancellation_during_validation_no_pass_and_clean_receipt(self):
+        for mode in ("returned", "raised"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as temp:
+                receipt_dir = Path(temp) / "leases"
+                run_id = f"run-validation-cancel-{mode}"
+                env = temp_ui_environment(
+                    temp,
+                    MARINER_UI_LANES="1",
+                    MARINER_UI_TESTS=JOURNEYS[0],
+                    MARINER_VERIFY_RUN_ID=run_id,
+                )
+                runtime = FakeUiRuntime()
+                cancel = threading.Event()
+
+                def cancelling_validator(
+                    bundle_path,
+                    expected_journeys,
+                    *,
+                    timeout=ui_evidence.DEFAULT_XCRESULT_TIMEOUT,
+                    cancel_event=None,
+                    command_runner=None,
+                ):
+                    if cancel_event is not None:
+                        cancel_event.set()
+                    else:
+                        cancel.set()
+                    if mode == "raised":
+                        raise ui_evidence.XcresultCancelled(
+                            "stalled xcresulttool cancelled"
+                        )
+                    return fake_xcresult_validation(
+                        bundle_path,
+                        expected_journeys,
+                        timeout=timeout,
+                        cancel_event=cancel_event,
+                        command_runner=command_runner,
+                    )
+
+                with patch.object(
+                    ui_fixture, "RECEIPT_DIRECTORY", receipt_dir
+                ), patch.dict(os.environ, env, clear=True), runtime, patch.object(
+                    ui_evidence,
+                    "validate_xcresult_bundle",
+                    side_effect=cancelling_validator,
+                ), contextlib.redirect_stdout(io.StringIO()):
+                    with self.assertRaisesRegex(RuntimeError, "cancelled"):
+                        ui_fixture.run(cancel_event=cancel)
+                receipt = json.loads(
+                    (receipt_dir / f"{run_id}.json").read_text(
+                        encoding="utf-8"
+                    )
+                )
+                self.assertTrue(receipt["cleanup_confirmed"])
+                self.assertEqual(receipt["unresolved_children"], [])
+                self.assertEqual(receipt["unresolved_simulators"], [])
+                evidence_files = find_evidence_files(
+                    os.path.join(temp, "evidence")
+                )
+                self.assertEqual(len(evidence_files), 1)
+                evidence = ui_evidence.load_evidence(evidence_files[0])
+                self.assertEqual(evidence["status"], "cancelled")
+                self.assertFalse(evidence["complete"])
+                self.assertTrue(
+                    any("cancelled" in item for item in evidence["failures"])
+                )
+
+    def test_cancellation_during_publication_revokes_evidence_and_report(self):
+        for trigger in (
+            "evidence_write",
+            "partition_report",
+            "timing_history",
+            "after_publication_print",
+        ):
+            with self.subTest(trigger=trigger), tempfile.TemporaryDirectory() as temp:
+                manifest_path = self._write_manifest(temp)
+                run_id = f"run-publish-cancel-{trigger}"
+                env, report_path = self._partition_env(
+                    temp, run_id, manifest_path
+                )
+                receipt_dir = Path(temp) / "leases"
+                runtime = FakeUiRuntime()
+                cancel = threading.Event()
+                observed = {"report_attempted": False}
+
+                contexts = [
+                    patch.object(ui_fixture, "RECEIPT_DIRECTORY", receipt_dir),
+                    patch.dict(os.environ, env, clear=True),
+                    runtime,
+                    contextlib.redirect_stdout(io.StringIO()),
+                    contextlib.redirect_stderr(io.StringIO()),
+                    working_directory(temp),
+                ]
+                if trigger == "evidence_write":
+                    real_write = ui_evidence.write_evidence
+
+                    def write_and_cancel(path, evidence):
+                        real_write(path, evidence)
+                        if evidence.get("status") == "passed":
+                            cancel.set()
+
+                    contexts.append(
+                        patch.object(
+                            ui_evidence,
+                            "write_evidence",
+                            side_effect=write_and_cancel,
+                        )
+                    )
+                elif trigger == "partition_report":
+                    real_report = ui_partition.write_partition_report
+
+                    def report_and_cancel(*args, **kwargs):
+                        observed["report_attempted"] = True
+                        real_report(*args, **kwargs)
+                        observed["report_existed"] = report_path.exists()
+                        cancel.set()
+
+                    contexts.append(
+                        patch.object(
+                            ui_partition,
+                            "write_partition_report",
+                            side_effect=report_and_cancel,
+                        )
+                    )
+                elif trigger == "timing_history":
+                    canary = Path(temp) / "history-called"
+                    real_history = ui_scheduler.write_history
+
+                    def history_and_cancel(path, *args, **kwargs):
+                        observed["report_attempted"] = True
+                        observed["report_existed"] = report_path.exists()
+                        canary.write_text("called", encoding="utf-8")
+                        cancel.set()
+                        return real_history(path, *args, **kwargs)
+
+                    contexts.append(
+                        patch.object(
+                            ui_scheduler,
+                            "write_history",
+                            side_effect=history_and_cancel,
+                        )
+                    )
+                else:
+                    real_display = ui_fixture._display_path
+
+                    def display_and_cancel(path):
+                        if (
+                            Path(path).name == "evidence.json"
+                            and not cancel.is_set()
+                        ):
+                            observed["report_attempted"] = True
+                            observed["report_existed"] = report_path.exists()
+                            cancel.set()
+                        return real_display(path)
+
+                    contexts.append(
+                        patch.object(
+                            ui_fixture,
+                            "_display_path",
+                            side_effect=display_and_cancel,
+                        )
+                    )
+
+                with contextlib.ExitStack() as stack:
+                    for context in contexts:
+                        stack.enter_context(context)
+                    with self.assertRaisesRegex(RuntimeError, "cancelled"):
+                        ui_fixture.run(cancel_event=cancel)
+
+                self.assertTrue(runtime.delete_calls)
+                self.assertFalse(report_path.exists())
+                receipt = json.loads(
+                    (receipt_dir / f"{run_id}.json").read_text(
+                        encoding="utf-8"
+                    )
+                )
+                self.assertTrue(receipt["cleanup_confirmed"])
+                evidence_files = find_evidence_files(
+                    os.path.join(temp, "evidence")
+                )
+                self.assertEqual(len(evidence_files), 1)
+                evidence = ui_evidence.load_evidence(evidence_files[0])
+                self.assertEqual(evidence["status"], "cancelled")
+                self.assertFalse(evidence["complete"])
+                self.assertTrue(
+                    any("cancelled" in item for item in evidence["failures"])
+                )
+                if trigger == "evidence_write":
+                    self.assertFalse(observed["report_attempted"])
+                else:
+                    self.assertTrue(observed["report_attempted"])
+                    self.assertTrue(
+                        observed.get("report_existed", False),
+                        f"{trigger}: publication was not reached before cancellation",
+                    )
+
+    def test_cancellation_during_teardown_still_cleans_with_true_receipt(self):
+        with tempfile.TemporaryDirectory() as temp:
+            receipt_dir = Path(temp) / "leases"
+            run_id = "run-teardown-cancel"
+            env = temp_ui_environment(
+                temp,
+                MARINER_UI_LANES="1",
+                MARINER_UI_TESTS=JOURNEYS[0],
+                MARINER_VERIFY_RUN_ID=run_id,
+            )
+            runtime = FakeUiRuntime()
+            cancel = threading.Event()
+            real_delete = ui_fixture.delete_owned_simulator_report
+
+            def cancelling_delete(udid, owned_udid, timeout=None):
+                cancel.set()
+                time.sleep(0.05)
+                return real_delete(
+                    udid, owned_udid, timeout=timeout
+                )
+
+            stdout = io.StringIO()
+            with patch.object(
+                ui_fixture, "RECEIPT_DIRECTORY", receipt_dir
+            ), patch.object(
+                ui_fixture,
+                "delete_owned_simulator_report",
+                side_effect=cancelling_delete,
+            ), patch.dict(os.environ, env, clear=True), runtime, contextlib.redirect_stdout(stdout):
+                with self.assertRaisesRegex(RuntimeError, "cancelled"):
+                    ui_fixture.run(cancel_event=cancel)
+            self.assertEqual(
+                runtime.delete_calls,
+                [["xcrun", "simctl", "delete", "OWNED-SIM-1"]],
+            )
+            self.assertIn("Deleted owned disposable simulator", stdout.getvalue())
+            receipt = json.loads(
+                (receipt_dir / f"{run_id}.json").read_text(encoding="utf-8")
+            )
+            self.assertTrue(receipt["cleanup_confirmed"])
+            evidence_files = find_evidence_files(
+                os.path.join(temp, "evidence")
+            )
+            self.assertEqual(len(evidence_files), 1)
+            evidence = ui_evidence.load_evidence(evidence_files[0])
+            self.assertEqual(evidence["status"], "cancelled")
+            self.assertFalse(evidence["complete"])
+
+    def test_stalled_xcresulttool_cancels_and_cleans_owned_process(self):
+        with tempfile.TemporaryDirectory() as temp:
+            receipt_dir = Path(temp) / "leases"
+            run_id = "run-stalled-xcresult"
+            pidfile = Path(temp) / "xcresult.pid"
+            env = temp_ui_environment(
+                temp,
+                MARINER_UI_LANES="1",
+                MARINER_UI_TESTS=JOURNEYS[0],
+                MARINER_VERIFY_RUN_ID=run_id,
+                MARINER_UI_CLEANUP_GRACE="1.5",
+            )
+            env["PIDFILE"] = str(pidfile)
+            runtime = FakeUiRuntime()
+            cancel = threading.Event()
+            real_bounded = ui_fixture.run_bounded_command
+
+            seen = threading.Event()
+            cleanup_watch = {"cleanup": None}
+
+            def stalled_validator(
+                bundle_path,
+                expected_journeys,
+                *,
+                timeout=ui_evidence.DEFAULT_XCRESULT_TIMEOUT,
+                cancel_event=None,
+                command_runner=None,
+            ):
+                target_cancel = cancel_event or cancel
+                observed, cleanup = self._cancel_after_pidfile(
+                    pidfile, target_cancel
+                )
+                cleanup_watch["cleanup"] = cleanup
+                cleanup_watch["seen"] = observed
+                try:
+                    with patch.object(
+                        ui_fixture, "run_bounded_command", real_bounded
+                    ):
+                        command_runner(
+                            [
+                                "bash",
+                                "-c",
+                                'echo $$ > "$PIDFILE"; sleep 30',
+                            ],
+                            5.0,
+                            "stalled xcresulttool",
+                        )
+                finally:
+                    cleanup()
+                return fake_xcresult_validation(
+                    bundle_path,
+                    expected_journeys,
+                    timeout=timeout,
+                    cancel_event=cancel_event,
+                    command_runner=command_runner,
+                )
+
+            started = time.monotonic()
+            with patch.object(
+                ui_fixture, "RECEIPT_DIRECTORY", receipt_dir
+            ), patch.dict(os.environ, env, clear=True), runtime, patch.object(
+                ui_evidence,
+                "validate_xcresult_bundle",
+                side_effect=stalled_validator,
+            ), contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaisesRegex(RuntimeError, "cancelled"):
+                    ui_fixture.run(cancel_event=cancel)
+            elapsed = time.monotonic() - started
+            self.assertLess(elapsed, 3.0)
+            self.assertTrue(cleanup_watch["seen"].is_set())
+            pid = int(pidfile.read_text(encoding="utf-8").strip())
+            self.addCleanup(self._kill_if_alive, pid)
+            self.assertTrue(wait_until_not_alive(pid))
+            receipt = json.loads(
+                (receipt_dir / f"{run_id}.json").read_text(encoding="utf-8")
+            )
+            self.assertTrue(receipt["cleanup_confirmed"])
+            self.assertTrue(runtime.delete_calls)
+            evidence_files = find_evidence_files(
+                os.path.join(temp, "evidence")
+            )
+            self.assertEqual(len(evidence_files), 1)
+            evidence = ui_evidence.load_evidence(evidence_files[0])
+            self.assertEqual(evidence["status"], "cancelled")
+
+    def test_stalled_plutil_cancels_without_waiting_for_timeout(self):
+        with tempfile.TemporaryDirectory() as temp:
+            bin_dir = Path(temp) / "bin"
+            bin_dir.mkdir()
+            pidfile = Path(temp) / "plutil.pid"
+            plutil = bin_dir / "plutil"
+            plutil.write_text(
+                '#!/bin/bash\n'
+                'echo $$ > "$PIDFILE"\n'
+                'sleep 30\n',
+                encoding="utf-8",
+            )
+            plutil.chmod(0o755)
+            cancel = threading.Event()
+            env = os.environ.copy()
+            env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
+            env["PIDFILE"] = str(pidfile)
+            seen, cleanup_watch = self._cancel_after_pidfile(
+                pidfile, cancel
+            )
+            self.addCleanup(cleanup_watch)
+            started = time.monotonic()
+            try:
+                with patch.dict(os.environ, env, clear=True):
+                    with self.assertRaises(ui_fixture.RunCancelled):
+                        ui_fixture.parse_simctl_listapps(
+                            "{'com.apple'=1;}",
+                            timeout=5,
+                            cancel_event=cancel,
+                            terminate_grace=0.2,
+                        )
+            finally:
+                cleanup_watch()
+            elapsed = time.monotonic() - started
+            self.assertLess(elapsed, 3.0)
+            self.assertTrue(seen.is_set())
+            pid = int(pidfile.read_text(encoding="utf-8").strip())
+            self.addCleanup(self._kill_if_alive, pid)
+            self.assertTrue(wait_until_not_alive(pid))
+
+    def test_stalled_simulator_retirement_is_owned_and_cancellable(self):
+        with tempfile.TemporaryDirectory() as temp:
+            bin_dir = Path(temp) / "bin"
+            bin_dir.mkdir()
+            pidfile = Path(temp) / "xcrun.pid"
+            argsfile = Path(temp) / "xcrun.args"
+            xcrun = bin_dir / "xcrun"
+            xcrun.write_text(
+                '#!/bin/bash\n'
+                'echo $$ > "$PIDFILE"\n'
+                'printf "%s\\n" "$*" >> "$ARGSFILE"\n'
+                'if [ "$1" = "simctl" ] && [ "$2" = "delete" ]; then\n'
+                '  sleep 30\n'
+                'fi\n'
+                'exit 0\n',
+                encoding="utf-8",
+            )
+            xcrun.chmod(0o755)
+            cancel = threading.Event()
+            registry = ui_fixture.ActiveChildren()
+            env = os.environ.copy()
+            env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
+            env["PIDFILE"] = str(pidfile)
+            env["ARGSFILE"] = str(argsfile)
+            seen, cleanup_watch = self._cancel_after_pidfile(
+                pidfile, cancel
+            )
+            self.addCleanup(cleanup_watch)
+            started = time.monotonic()
+            try:
+                with patch.dict(os.environ, env, clear=True):
+                    with self.assertRaises(ui_fixture.RunCancelled):
+                        ui_fixture.delete_owned_simulator_report(
+                            "OWNED-SIM",
+                            owned_udid="OWNED-SIM",
+                            timeout=5,
+                            cancel_event=cancel,
+                            process_registry=registry,
+                            terminate_grace=0.2,
+                        )
+            finally:
+                cleanup_watch()
+            elapsed = time.monotonic() - started
+            self.assertLess(elapsed, 3.0)
+            self.assertTrue(seen.is_set())
+            pid = int(pidfile.read_text(encoding="utf-8").strip())
+            self.addCleanup(self._kill_if_alive, pid)
+            self.assertTrue(wait_until_not_alive(pid))
+            self.assertIn(
+                "simctl delete OWNED-SIM",
+                argsfile.read_text(encoding="utf-8"),
+            )
+            self.assertEqual(registry.snapshot(), [])
+
+    def test_timeout_retirement_cancellation_still_cleans_owned_simulator(self):
+        selected = list(JOURNEYS[:2])
+        calls = {"count": 0}
+
+        def factory(context):
+            calls["count"] += 1
+            return ui_fixture.CommandResult(
+                1, "", True, 0.05, "UI journey timed out after 0.05s"
+            )
+
+        with tempfile.TemporaryDirectory() as temp:
+            receipt_dir = Path(temp) / "leases"
+            run_id = "run-retirement-cancel"
+            env = temp_ui_environment(
+                temp,
+                MARINER_UI_LANES="1",
+                MARINER_UI_TESTS=",".join(selected),
+                MARINER_VERIFY_RUN_ID=run_id,
+            )
+            runtime = FakeUiRuntime(bounded_factory=factory)
+            retirement_calls = []
+            fake_bounded = runtime.fake_bounded
+
+            def bounded(command, **kwargs):
+                command = list(command)
+                if (
+                    command[:3] == ["xcrun", "simctl", "delete"]
+                    and kwargs.get("cancel_event") is not None
+                ):
+                    retirement_calls.append(command)
+                    kwargs["cancel_event"].set()
+                    return ui_fixture.CommandResult(
+                        1,
+                        "",
+                        False,
+                        0.01,
+                        "Simulator delete was cancelled",
+                        cancelled=True,
+                    )
+                return fake_bounded(command, **kwargs)
+
+            with patch.object(
+                ui_fixture, "RECEIPT_DIRECTORY", receipt_dir
+            ), patch.dict(os.environ, env, clear=True), runtime, patch.object(
+                ui_fixture, "run_bounded_command", side_effect=bounded
+            ), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaisesRegex(RuntimeError, "UI journeys failed"):
+                    ui_fixture.run()
+            self.assertEqual(calls["count"], 1)
+            self.assertEqual(len(runtime.invocations), 1)
+            self.assertEqual(len(retirement_calls), 1)
+            self.assertIn(
+                ["xcrun", "simctl", "delete", "OWNED-SIM-1"],
+                runtime.delete_calls,
+            )
+            receipt = json.loads(
+                (receipt_dir / f"{run_id}.json").read_text(encoding="utf-8")
+            )
+            self.assertTrue(receipt["cleanup_confirmed"])
+            self.assertEqual(receipt["unresolved_simulators"], [])
+            evidence_files = find_evidence_files(
+                os.path.join(temp, "evidence")
+            )
+            self.assertEqual(len(evidence_files), 1)
+            evidence = ui_evidence.load_evidence(evidence_files[0])
+            self.assertEqual(evidence["status"], "cancelled")
+            statuses = {
+                record["journey"]: record["status"]
+                for record in evidence["journeys"]
+            }
+            self.assertEqual(statuses[selected[0]], "timed_out")
+            self.assertEqual(statuses[selected[1]], "cancelled")
+
+    def test_stalled_create_reconciliation_is_bounded_and_cancelled(self):
+        with tempfile.TemporaryDirectory() as temp:
+            receipt_dir = Path(temp) / "leases"
+            run_id = "run-reconcile-stall"
+            bin_dir = Path(temp) / "bin"
+            bin_dir.mkdir()
+            pidfile = Path(temp) / "reconcile.pid"
+            argsfile = Path(temp) / "xcrun.args"
+            xcrun = bin_dir / "xcrun"
+            xcrun.write_text(
+                '#!/bin/bash\n'
+                'printf "%s\\n" "$*" >> "$ARGSFILE"\n'
+                'if [ "$1" = "simctl" ] && [ "$2" = "list" ] && [ "$3" = "runtimes" ]; then\n'
+                '  printf \'%s\\n\' \'{"runtimes":[{"name":"iOS 27.3","version":"27.3","identifier":"runtime-id","isAvailable":true,"supportedDeviceTypes":[{"name":"iPhone 18 Pro","productFamily":"iPhone","identifier":"phone-id"}]}]}\'\n'
+                '  exit 0\n'
+                'fi\n'
+                'if [ "$1" = "simctl" ] && [ "$2" = "create" ]; then\n'
+                '  echo "create failed" >&2\n'
+                '  exit 1\n'
+                'fi\n'
+                'if [ "$1" = "simctl" ] && [ "$2" = "list" ] && [ "$3" = "devices" ]; then\n'
+                '  echo $$ > "$PIDFILE"\n'
+                '  sleep 30\n'
+                '  exit 0\n'
+                'fi\n'
+                'echo "unexpected xcrun args: $*" >&2\n'
+                'exit 64\n',
+                encoding="utf-8",
+            )
+            xcrun.chmod(0o755)
+            env = temp_ui_environment(
+                temp,
+                MARINER_UI_LANES="1",
+                MARINER_UI_TESTS=JOURNEYS[0],
+                MARINER_VERIFY_RUN_ID=run_id,
+                MARINER_UI_CLEANUP_GRACE="3.0",
+                MARINER_UI_SIMCTL_TIMEOUT="5",
+            )
+            env["PATH"] = f"{bin_dir}:{os.environ.get('PATH', '')}"
+            env["PIDFILE"] = str(pidfile)
+            env["ARGSFILE"] = str(argsfile)
+            cancel = threading.Event()
+            stop_watch = threading.Event()
+
+            def watch_for_reconciliation():
+                deadline = time.monotonic() + 5.0
+                while (
+                    not stop_watch.is_set() and time.monotonic() < deadline
+                ):
+                    try:
+                        contents = argsfile.read_text(encoding="utf-8")
+                    except OSError:
+                        contents = ""
+                    try:
+                        pid_contents = pidfile.read_text(encoding="utf-8")
+                    except OSError:
+                        pid_contents = ""
+                    if (
+                        "simctl list devices -j" in contents
+                        and pid_contents.strip()
+                    ):
+                        time.sleep(0.05)
+                        cancel.set()
+                        return
+                    time.sleep(0.02)
+
+            watcher = threading.Thread(
+                target=watch_for_reconciliation, daemon=True
+            )
+            watcher.start()
+            started = time.monotonic()
+            try:
+                with patch.object(
+                    ui_fixture, "RECEIPT_DIRECTORY", receipt_dir
+                ), patch.dict(os.environ, env, clear=True), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                    with self.assertRaisesRegex(RuntimeError, "cleanup failed|create"):
+                        ui_fixture.run(cancel_event=cancel)
+            finally:
+                stop_watch.set()
+                watcher.join(timeout=1.0)
+            elapsed = time.monotonic() - started
+            self.assertLess(elapsed, 3.0)
+            pid = int(pidfile.read_text(encoding="utf-8").strip())
+            self.addCleanup(self._kill_if_alive, pid)
+            self.assertTrue(wait_until_not_alive(pid))
+            args = argsfile.read_text(encoding="utf-8")
+            self.assertIn("simctl create", args)
+            self.assertIn("simctl list devices -j", args)
+            receipt = json.loads(
+                (receipt_dir / f"{run_id}.json").read_text(encoding="utf-8")
+            )
+            self.assertFalse(receipt["cleanup_confirmed"])
+            self.assertTrue(
+                any(
+                    "unreconciled simulator create" in item
+                    for item in receipt["unresolved_simulators"]
+                )
+            )
+            evidence_files = find_evidence_files(
+                os.path.join(temp, "evidence")
+            )
+            self.assertTrue(evidence_files)
+            evidence = ui_evidence.load_evidence(evidence_files[-1])
+            self.assertEqual(evidence["status"], "cancelled")
+            self.assertFalse(evidence["complete"])
+
+
+    def test_stalled_xcresult_helper_kills_owned_process_group(self):
+        with tempfile.TemporaryDirectory() as temp:
+            pidfile = Path(temp) / "xcresult.pid"
+            cancel = threading.Event()
+            seen, cleanup_watch = self._cancel_after_pidfile(
+                pidfile, cancel, min_lines=2
+            )
+            self.addCleanup(cleanup_watch)
+            env = os.environ.copy()
+            env["PIDFILE"] = str(pidfile)
+            started = time.monotonic()
+            try:
+                with patch.dict(os.environ, env, clear=True):
+                    with self.assertRaisesRegex(
+                        ui_evidence.XcresultCancelled, "cancelled"
+                    ):
+                        ui_evidence._run_cancellable_tool(
+                            [
+                                "bash",
+                                "-c",
+                                'echo $$ > "$PIDFILE"; '
+                                'sleep 30 & echo $! >> "$PIDFILE"; sleep 30',
+                            ],
+                            5.0,
+                            "stalled xcresulttool",
+                            cancel,
+                        )
+            finally:
+                cleanup_watch()
+            elapsed = time.monotonic() - started
+            self.assertLess(elapsed, 3.0)
+            self.assertTrue(seen.is_set())
+            pids = [
+                int(line)
+                for line in pidfile.read_text(encoding="utf-8").splitlines()
+                if line.strip()
+            ]
+            self.assertEqual(len(pids), 2)
+            for pid in pids:
+                self.addCleanup(self._kill_if_alive, pid)
+                self.assertTrue(wait_until_not_alive(pid))
+
+    def test_xcresult_validation_propagates_pre_and_mid_cancellation(self):
+        with tempfile.TemporaryDirectory() as temp:
+            bundle = Path(temp) / "bundle.xcresult"
+            bundle.mkdir()
+            (bundle / "Info.plist").write_text("bundle", encoding="utf-8")
+            cancel = threading.Event()
+            cancel.set()
+            with patch.object(
+                ui_evidence.subprocess,
+                "Popen",
+                side_effect=AssertionError("Popen must not run when cancelled"),
+            ), patch.object(
+                ui_evidence.subprocess,
+                "run",
+                side_effect=AssertionError("run must not run when cancelled"),
+            ):
+                with self.assertRaises(ui_evidence.XcresultCancelled):
+                    ui_evidence.validate_xcresult_bundle(
+                        bundle,
+                        ["testExample"],
+                        timeout=5.0,
+                        cancel_event=cancel,
+                    )
+
+            completed = subprocess.CompletedProcess(
+                ["xcrun", "xcresulttool"], 0, stdout="{}", stderr=""
+            )
+            completed.cancelled = True
+            with self.assertRaises(ui_evidence.XcresultCancelled):
+                ui_evidence.validate_xcresult_bundle(
+                    bundle,
+                    ["testExample"],
+                    timeout=5.0,
+                    command_runner=lambda command, timeout, label: completed,
+                )
+
+            manifest = ui_fixture.current_manifest(list(JOURNEYS))
+            selected = list(JOURNEYS[:2])
+            evidence = make_synthetic_evidence(
+                selected, width=1, root=temp
+            )
+            cancel_mid = threading.Event()
+            seen = []
+
+            def validator(
+                bundle_path,
+                expected_journeys,
+                *,
+                timeout=ui_evidence.DEFAULT_XCRESULT_TIMEOUT,
+                cancel_event=None,
+                command_runner=None,
+            ):
+                seen.append((str(bundle_path), list(expected_journeys)))
+                cancel_mid.set()
+                return {
+                    "journey_count": len(list(expected_journeys)),
+                    "elapsed_seconds": 0.01,
+                    "summary": {},
+                }
+
+            with patch.object(
+                ui_evidence,
+                "validate_xcresult_bundle",
+                side_effect=validator,
+            ):
+                with self.assertRaises(ui_evidence.XcresultCancelled):
+                    ui_evidence.validate_run_evidence(
+                        evidence,
+                        manifest,
+                        require_passed=True,
+                        require_complete=True,
+                        root=temp,
+                        require_files=True,
+                        cancel_event=cancel_mid,
+                    )
+            self.assertEqual(len(seen), 1)
+
+    def test_stalled_cleanup_delete_timeout_is_bounded(self):
+        with tempfile.TemporaryDirectory() as temp:
+            bin_dir = Path(temp) / "bin"
+            bin_dir.mkdir()
+            pidfile = Path(temp) / "xcrun.pid"
+            xcrun = bin_dir / "xcrun"
+            xcrun.write_text(
+                '#!/bin/bash\n'
+                'echo $$ > "$PIDFILE"\n'
+                'sleep 30\n',
+                encoding="utf-8",
+            )
+            xcrun.chmod(0o755)
+            env = os.environ.copy()
+            env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
+            env["PIDFILE"] = str(pidfile)
+            started = time.monotonic()
+            with patch.dict(os.environ, env, clear=True):
+                report = ui_fixture.delete_owned_simulator_report(
+                    "OWNED-SIM",
+                    owned_udid="OWNED-SIM",
+                    timeout=0.5,
+                    terminate_grace=0.1,
+                )
+            elapsed = time.monotonic() - started
+            self.assertLess(elapsed, 2.0)
+            self.assertFalse(report["deleted"])
+            self.assertIn("timed out", report["error"])
+            if pidfile.exists():
+                pid = int(pidfile.read_text(encoding="utf-8").strip())
+                self.addCleanup(self._kill_if_alive, pid)
+                self.assertTrue(wait_until_not_alive(pid))
+
+
 class PlaybackDeleteRegressionTests(unittest.TestCase):
     def test_playback_assets_cancelled_process_raises_and_delete_verification(self):
         cancel = threading.Event()
@@ -4765,10 +5692,9 @@ class PlaybackDeleteRegressionTests(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         self.assertIs(calls[0][1], cancel)
 
+        success = ui_fixture.CommandResult(0, "", False, 0.01, None)
         with patch.object(
-            ui_fixture.subprocess,
-            "run",
-            return_value=subprocess.CompletedProcess(["xcrun"], 0),
+            ui_fixture, "run_bounded_command", return_value=success
         ), patch.object(
             ui_fixture,
             "simctl",
@@ -4781,9 +5707,7 @@ class PlaybackDeleteRegressionTests(unittest.TestCase):
             self.assertIn("still listed", report["error"])
 
         with patch.object(
-            ui_fixture.subprocess,
-            "run",
-            return_value=subprocess.CompletedProcess(["xcrun"], 0),
+            ui_fixture, "run_bounded_command", return_value=success
         ), patch.object(
             ui_fixture, "simctl", return_value=json.dumps({"devices": {"rt": []}})
         ):
@@ -4793,24 +5717,25 @@ class PlaybackDeleteRegressionTests(unittest.TestCase):
             self.assertTrue(report["deleted"])
             self.assertIsNone(report["error"])
 
+        timed_out = ui_fixture.CommandResult(
+            1, "", True, 5.0, "Simulator delete timed out after 5s"
+        )
         with patch.object(
-            ui_fixture.subprocess,
-            "run",
-            side_effect=subprocess.TimeoutExpired(["xcrun", "simctl", "delete"], 5),
-        ) as run:
+            ui_fixture, "run_bounded_command", return_value=timed_out
+        ) as bounded:
             report = ui_fixture.delete_owned_simulator_report(
                 "OWNED-SIM", owned_udid="OWNED-SIM", timeout=5
             )
             self.assertFalse(report["deleted"])
             self.assertIn("timed out", report["error"])
-            run.assert_called_once()
+            bounded.assert_called_once()
 
-        with patch.object(ui_fixture.subprocess, "run") as run:
+        with patch.object(ui_fixture, "run_bounded_command") as bounded:
             with self.assertRaisesRegex(RuntimeError, "owned"):
                 ui_fixture.delete_owned_simulator_report(
                     "foreign", owned_udid="owned", timeout=5
                 )
-            run.assert_not_called()
+            bounded.assert_not_called()
 
 
 if __name__ == "__main__":
