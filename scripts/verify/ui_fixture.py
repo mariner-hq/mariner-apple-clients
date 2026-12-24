@@ -4070,7 +4070,7 @@ APP_BUNDLE_ID = "com.marinerhq.mariner"
 def reset_disposable_app_state(udid, owned_udid, *, cancel_event=None,
                                simctl_timeout=DEFAULT_SIMCTL_TIMEOUT,
                                terminate_grace=TERMINATE_GRACE_SECONDS,
-                               process_registry=None):
+                               process_registry=None, prior_install=False):
     # Each independent journey starts with an empty app container and a
     # private, cleared Keychain on this run's disposable simulator. This
     # preserves exact fixture logout counts and never runs an extra sign-out.
@@ -4107,16 +4107,21 @@ def reset_disposable_app_state(udid, owned_udid, *, cancel_event=None,
             output_stream=io.StringIO(),
             cancel_event=cancel_event,
             process_registry=process_registry,
+            separate_stderr=True,
         )
         if result.cancelled or (
             cancel_event is not None and cancel_event.is_set()
         ):
             raise RunCancelled("UI run cancelled during simulator reset")
         if result.timed_out:
-            raise RuntimeError(f"{label} timed out after {simctl_timeout:g}s")
+            detail = _command_diagnostics(result)
+            message = f"{label} timed out after {simctl_timeout:g}s"
+            if detail:
+                message += f": {detail}"
+            raise RuntimeError(message)
         check_cancel()
         if require_success and result.returncode != 0:
-            detail = (result.output or "").strip()
+            detail = _command_diagnostics(result)
             message = f"{label} exited with status {result.returncode}"
             if detail:
                 message += f": {detail}"
@@ -4154,10 +4159,12 @@ def reset_disposable_app_state(udid, owned_udid, *, cancel_event=None,
         label="Simulator app terminate",
         require_success=False,
     )
-    installed = installed_applications(
-        "Simulator app listapps before reset"
+    installed = (
+        {}
+        if prior_install
+        else installed_applications("Simulator app listapps before reset")
     )
-    if APP_BUNDLE_ID in installed:
+    if prior_install or APP_BUNDLE_ID in installed:
         run_reset_command(
             ["uninstall", udid, APP_BUNDLE_ID],
             label="Simulator app uninstall",
@@ -4612,6 +4619,7 @@ def _run_body(cancel_event, stop_event, signal_received):
             "control_thread": None,
             "udid": None,
             "simulator_generation": 0,
+            "simulator_prior_install": False,
             "retired_simulators": [],
             "environment": None,
             "output_stream": None,
@@ -4732,6 +4740,7 @@ def _run_body(cancel_event, stop_event, signal_received):
                 )
             return None
         lane["udid"] = udid
+        lane["simulator_prior_install"] = False
         print(
             f"Reconciled committed disposable simulator: {udid} "
             f"(lane {lane['lane']})",
@@ -4770,6 +4779,7 @@ def _run_body(cancel_event, stop_event, signal_received):
             )
         register_owned_simulator(lane, owned_udid)
         lane["udid"] = owned_udid
+        lane["simulator_prior_install"] = False
         device_label = phone.get("name", phone["identifier"])
         if len(lanes) == 1:
             print(
@@ -5149,6 +5159,9 @@ def _run_body(cancel_event, stop_event, signal_received):
                             simctl_timeout=simctl_timeout,
                             terminate_grace=command_terminate_grace,
                             process_registry=active_children,
+                            prior_install=bool(
+                                lane.get("simulator_prior_install", False)
+                            ),
                         )
                     except RunCancelled:
                         lane["cancelled"] = True
@@ -5158,6 +5171,7 @@ def _run_body(cancel_event, stop_event, signal_received):
                             f"simulator reset failed before {journey}: {error}"
                         )
                         break
+                    lane["simulator_prior_install"] = False
                     lane["resets_seconds"] += time.monotonic() - reset_started
                     if stop_event.is_set():
                         lane["cancelled"] = True
@@ -5272,6 +5286,8 @@ def _run_body(cancel_event, stop_event, signal_received):
                         if status == "passed":
                             status = "failed"
                             problem = f"could not write journey log: {error}"
+                    if status == "passed" and bundle_present:
+                        lane["simulator_prior_install"] = True
                     record = {
                         "journey": journey,
                         "test_identifier": (

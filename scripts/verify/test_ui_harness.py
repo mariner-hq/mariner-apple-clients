@@ -398,6 +398,10 @@ class TimeoutCleanupTests(unittest.TestCase):
                     "foreign", owned_udid="owned"
                 )
             with self.assertRaisesRegex(RuntimeError, "owned"):
+                ui_fixture.reset_disposable_app_state(
+                    "foreign", owned_udid="owned", prior_install=True
+                )
+            with self.assertRaisesRegex(RuntimeError, "owned"):
                 ui_fixture.delete_owned_simulator(
                     "foreign", owned_udid="owned"
                 )
@@ -2295,6 +2299,8 @@ class FakeUiRuntime:
         self.successful_delete_calls = []
         self.enumerate_calls = []
         self.reset_calls = []
+        self.reset_kwargs = []
+        self.omit_bundle_journeys = set()
         self.invocations = []
         self.verify_error = None
         self.shutdown_error = None
@@ -2373,6 +2379,7 @@ class FakeUiRuntime:
 
     def fake_reset(self, udid, owned_udid=None, **kwargs):
         self.reset_calls.append((udid, owned_udid))
+        self.reset_kwargs.append(dict(kwargs))
         self.events.append("reset")
         if self.reset_hook is not None:
             self.reset_hook(udid, owned_udid)
@@ -2443,7 +2450,12 @@ class FakeUiRuntime:
         self.invocations.append(context)
         self.events.append("journey:" + journey)
         result = self.bounded_factory(context)
-        if not result.timed_out and not result.cancelled and result.returncode == 0:
+        if (
+            not result.timed_out
+            and not result.cancelled
+            and result.returncode == 0
+            and context["journey"] not in self.omit_bundle_journeys
+        ):
             bundle_path.mkdir(parents=True, exist_ok=True)
             (bundle_path / "Info.plist").write_text("bundle", encoding="utf-8")
         return result
@@ -3900,6 +3912,331 @@ class CancellationRemediationTests(unittest.TestCase):
         with patch.object(ui_fixture, "simctl", return_value=fake_devices):
             with self.assertRaises(ui_fixture.RunCancelled):
                 run_case([], cancel_during_boot=True)
+
+    def test_reset_with_known_prior_install_uninstalls_first_and_verifies_once(self):
+        fake_devices = json.dumps({
+            "devices": {"runtime-id": [{"udid": "OWNED"}]}
+        })
+
+        def run_prior(
+            listapps_results=(),
+            *,
+            uninstall_status=0,
+            uninstall_output="",
+            uninstall_stderr="",
+            cancel_event=None,
+            cancel_during_uninstall=False,
+        ):
+            calls = []
+            listapps_queue = list(listapps_results)
+
+            def fake_bounded(command, **kwargs):
+                subcommand = command[2]
+                calls.append((subcommand, dict(kwargs)))
+                if subcommand == "bootstatus":
+                    return ui_fixture.CommandResult(0, "", False, 0.01, None)
+                if subcommand == "terminate":
+                    return ui_fixture.CommandResult(0, "", False, 0.01, None)
+                if subcommand == "uninstall":
+                    if cancel_during_uninstall:
+                        if cancel_event is not None:
+                            cancel_event.set()
+                        return ui_fixture.CommandResult(
+                            1,
+                            "",
+                            False,
+                            0.01,
+                            "Simulator app uninstall was cancelled",
+                            cancelled=True,
+                        )
+                    if uninstall_status:
+                        return ui_fixture.CommandResult(
+                            uninstall_status,
+                            uninstall_output,
+                            False,
+                            0.01,
+                            None,
+                            stderr=uninstall_stderr,
+                        )
+                    return ui_fixture.CommandResult(0, "", False, 0.01, None)
+                if subcommand == "listapps":
+                    status, output = listapps_queue.pop(0)
+                    return ui_fixture.CommandResult(
+                        status, output, False, 0.01, None
+                    )
+                if subcommand == "keychain":
+                    return ui_fixture.CommandResult(0, "", False, 0.01, None)
+                raise AssertionError(f"unexpected reset command: {command}")
+
+            with patch.object(
+                ui_fixture, "simctl", return_value=fake_devices
+            ), patch.object(
+                ui_fixture,
+                "run_bounded_command",
+                side_effect=fake_bounded,
+            ):
+                ui_fixture.reset_disposable_app_state(
+                    "OWNED",
+                    owned_udid="OWNED",
+                    cancel_event=cancel_event,
+                    prior_install=True,
+                )
+            return calls
+
+        calls = run_prior(
+            [(0, '{"com.apple.Preferences": {}}')]
+        )
+        self.assertEqual(
+            [name for name, _ in calls],
+            [
+                "bootstatus",
+                "terminate",
+                "uninstall",
+                "listapps",
+                "keychain",
+            ],
+        )
+        listapps_calls = [
+            kwargs for name, kwargs in calls if name == "listapps"
+        ]
+        self.assertEqual(len(listapps_calls), 1)
+        self.assertTrue(listapps_calls[0]["separate_stderr"])
+
+        with patch.object(
+            ui_fixture,
+            "simctl",
+            return_value=fake_devices,
+        ):
+            calls = []
+
+            def fake_bounded(command, **kwargs):
+                subcommand = command[2]
+                calls.append(subcommand)
+                if subcommand == "bootstatus":
+                    return ui_fixture.CommandResult(0, "", False, 0.01, None)
+                if subcommand == "terminate":
+                    return ui_fixture.CommandResult(0, "", False, 0.01, None)
+                if subcommand == "uninstall":
+                    return ui_fixture.CommandResult(
+                        5,
+                        "uninstall failed",
+                        False,
+                        0.01,
+                        None,
+                        stderr="uninstall diagnostics",
+                    )
+                raise AssertionError(command)
+
+            with patch.object(
+                ui_fixture,
+                "run_bounded_command",
+                side_effect=fake_bounded,
+            ):
+                with self.assertRaisesRegex(
+                    RuntimeError,
+                    "Simulator app uninstall exited with status 5: "
+                    "uninstall diagnostics; uninstall failed",
+                ):
+                    ui_fixture.reset_disposable_app_state(
+                        "OWNED",
+                        owned_udid="OWNED",
+                        prior_install=True,
+                    )
+            self.assertEqual(
+                calls, ["bootstatus", "terminate", "uninstall"]
+            )
+
+        with self.assertRaisesRegex(
+            RuntimeError, "could not remove the installed app"
+        ):
+            run_prior([(0, '{"com.marinerhq.mariner": {}}')])
+
+        for listapps_result, pattern in (
+            ((1, "listapps service unavailable"), "listapps"),
+            ((0, "{not structured"), "listapps"),
+        ):
+            def failing_listapps(
+                command,
+                *,
+                listapps_result=listapps_result,
+                **kwargs,
+            ):
+                subcommand = command[2]
+                if subcommand == "bootstatus":
+                    return ui_fixture.CommandResult(0, "", False, 0.01, None)
+                if subcommand == "terminate":
+                    return ui_fixture.CommandResult(0, "", False, 0.01, None)
+                if subcommand == "uninstall":
+                    return ui_fixture.CommandResult(0, "", False, 0.01, None)
+                if subcommand == "listapps":
+                    status, output = listapps_result
+                    return ui_fixture.CommandResult(
+                        status, output, False, 0.01, None
+                    )
+                raise AssertionError(command)
+
+            with patch.object(
+                ui_fixture,
+                "simctl",
+                return_value=fake_devices,
+            ), patch.object(
+                ui_fixture,
+                "run_bounded_command",
+                side_effect=failing_listapps,
+            ):
+                with self.assertRaisesRegex(RuntimeError, pattern):
+                    ui_fixture.reset_disposable_app_state(
+                        "OWNED",
+                        owned_udid="OWNED",
+                        prior_install=True,
+                    )
+
+        cancel = threading.Event()
+        cancel.set()
+        with patch.object(
+            ui_fixture, "simctl", return_value=fake_devices
+        ), patch.object(
+            ui_fixture,
+            "run_bounded_command",
+            side_effect=AssertionError("pre-cancelled reset must not spawn"),
+        ):
+            with self.assertRaises(ui_fixture.RunCancelled):
+                ui_fixture.reset_disposable_app_state(
+                    "OWNED",
+                    owned_udid="OWNED",
+                    cancel_event=cancel,
+                    prior_install=True,
+                )
+
+        cancel = threading.Event()
+        with self.assertRaises(ui_fixture.RunCancelled):
+            run_prior(
+                [],
+                cancel_event=cancel,
+                cancel_during_uninstall=True,
+            )
+
+    def test_lane_prior_install_flag_tracks_journeys_and_fresh_retirement(self):
+        selected = list(JOURNEYS[:3])
+
+        def factory(context):
+            if context["journey"] == selected[1]:
+                return ui_fixture.CommandResult(
+                    1, "", True, 0.05, "UI journey timed out after 0.05s"
+                )
+            return FakeUiRuntime.default_result(context)
+
+        with tempfile.TemporaryDirectory() as temp:
+            env = temp_ui_environment(
+                temp,
+                MARINER_UI_LANES="1",
+                MARINER_UI_TESTS=",".join(selected),
+            )
+            runtime = FakeUiRuntime(bounded_factory=factory)
+            with patch.dict(
+                os.environ, env, clear=True
+            ), runtime, contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaisesRegex(RuntimeError, "UI journeys failed"):
+                    ui_fixture.run()
+            self.assertEqual(
+                [kwargs.get("prior_install") for kwargs in runtime.reset_kwargs],
+                [False, True, False],
+            )
+            self.assertEqual(len(runtime.invocations), 3)
+            self.assertEqual(
+                runtime.reset_calls[0][0], runtime.reset_calls[1][0]
+            )
+            self.assertNotEqual(
+                runtime.reset_calls[1][0], runtime.reset_calls[2][0]
+            )
+
+    def test_lane_prior_install_trusts_only_validated_passing_journey_with_bundle(self):
+        selected = list(JOURNEYS[:4])
+
+        def factory(context):
+            journey = context["journey"]
+            if journey == selected[0]:
+                return ui_fixture.CommandResult(
+                    65,
+                    "xcodebuild failed before installation\n",
+                    False,
+                    0.05,
+                    "UI journey failed to launch",
+                )
+            if journey == selected[2]:
+                return ui_fixture.CommandResult(
+                    0, "unrecognized output\n", False, 0.05, None
+                )
+            return FakeUiRuntime.default_result(context)
+
+        with tempfile.TemporaryDirectory() as temp:
+            env = temp_ui_environment(
+                temp,
+                MARINER_UI_LANES="1",
+                MARINER_UI_TESTS=",".join(selected),
+            )
+            runtime = FakeUiRuntime(bounded_factory=factory)
+            with patch.dict(
+                os.environ, env, clear=True
+            ), runtime, contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaisesRegex(RuntimeError, "UI journeys failed"):
+                    ui_fixture.run()
+            self.assertEqual(
+                [kwargs.get("prior_install") for kwargs in runtime.reset_kwargs],
+                [False, False, True, False],
+            )
+            self.assertEqual(
+                [call["journey"] for call in runtime.invocations],
+                selected,
+            )
+            evidence_files = find_evidence_files(
+                os.path.join(temp, "evidence")
+            )
+            self.assertEqual(len(evidence_files), 1)
+            evidence = ui_evidence.load_evidence(evidence_files[0])
+            self.assertEqual(
+                {
+                    record["journey"]: record["status"]
+                    for record in evidence["journeys"]
+                },
+                {
+                    selected[0]: "failed",
+                    selected[1]: "passed",
+                    selected[2]: "failed",
+                    selected[3]: "passed",
+                },
+            )
+
+        selected = list(JOURNEYS[:2])
+        with tempfile.TemporaryDirectory() as temp:
+            env = temp_ui_environment(
+                temp,
+                MARINER_UI_LANES="1",
+                MARINER_UI_TESTS=",".join(selected),
+            )
+            runtime = FakeUiRuntime()
+            runtime.omit_bundle_journeys.add(selected[0])
+            with patch.dict(
+                os.environ, env, clear=True
+            ), runtime, contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaisesRegex(RuntimeError, "UI journeys failed"):
+                    ui_fixture.run()
+            self.assertEqual(
+                [kwargs.get("prior_install") for kwargs in runtime.reset_kwargs],
+                [False, False],
+            )
+            self.assertEqual(
+                [call["journey"] for call in runtime.invocations],
+                selected,
+            )
+            evidence_files = find_evidence_files(
+                os.path.join(temp, "evidence")
+            )
+            self.assertEqual(len(evidence_files), 1)
+            evidence = ui_evidence.load_evidence(evidence_files[0])
+            first = evidence["journeys"][0]
+            self.assertEqual(first["status"], "failed")
+            self.assertIn("missing result bundle", first["problem"])
 
     def test_reset_runs_before_first_and_after_timed_out_journey(self):
         selected = list(JOURNEYS[:2])
