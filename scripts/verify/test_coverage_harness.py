@@ -1,5 +1,6 @@
 """Deterministic regression tests for the MarinerKit coverage gate."""
 
+import json
 import os
 import shutil
 import subprocess
@@ -602,7 +603,10 @@ exit 0
         workflow = (ROOT / ".github/workflows/verify.yml").read_text(
             encoding="utf-8"
         )
-        self.assertIn("bash scripts/verify.sh --all", workflow)
+        manifest = (ROOT / "scripts/ci/verify_manifest.json").read_text(encoding="utf-8")
+        self.assertEqual([lane["id"] for lane in json.loads(manifest)["lanes"]].count("coverage"), 1)
+        self.assertIn("scripts/ci/run_lane.py", workflow)
+        self.assertNotIn("MARINER_MIN_LINE_COVERAGE", manifest)
         self.assertNotIn("MARINER_MIN_LINE_COVERAGE", workflow)
 
 

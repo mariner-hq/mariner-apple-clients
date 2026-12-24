@@ -355,11 +355,14 @@ and fragmented MP4 requests plus release of the original reader. This does
 not exercise a real server's transcode, redirects or physical-device routing.
 
 Run `bash scripts/verify/ui-test.sh` on a Mac with an installed iOS simulator
-runtime. CI runs it through `bash scripts/verify.sh --all`. Use the script
+runtime. CI runs it for each partition in `scripts/ci/ui_partitions.json`;
+the final `verify` job validates the complete union. Use the script
 rather than launching the `MarinerUITests` scheme directly: the runner checks
 its simulator ID and fixture port before launching Mariner. The Python standard
-library harness creates a fresh iPhone with a private Keychain and defaults,
-binds an ephemeral port on `127.0.0.1`, and deletes the simulator on exit.
+library harness creates a fresh iPhone with private Keychain and defaults
+per lane, binds separate ephemeral ports on `127.0.0.1`, and verifies device
+deletion on exit. `MARINER_UI_LANES` defaults to two. The harness builds
+and enumerates once per job and checks each result bundle with `xcresulttool`.
 Only this gate uses ad hoc simulator signing to exercise Keychain restore
 without a developer team or provisioning profile (ADR-000).
 No existing simulator is erased. Test-only viewer credentials and per-run

@@ -26,8 +26,10 @@ enforced_by:
    Release configuration for a generic iOS device with warnings treated as
    failures. It is wired into `verify.sh` as the `release-build` gate and runs
    whenever app or project files change and under `--all`.
-4. **CI.** `.github/workflows/verify.yml` runs `bash scripts/verify.sh --all`
-   for every push to `main` and every pull request. CI also validates an
+4. **CI.** `.github/workflows/verify.yml` runs all ten gates in isolated jobs
+   for every push to `main` and every pull request. The final `verify` job
+   requires complete evidence for the same revision and attempt, including
+   every UI journey exactly once. CI also validates release tooling and an
    unsigned device archive with pinned tools and read-only repository access.
    Signing, export and TestFlight upload require separate local commands.
 5. **ATS exception is documented, not accidental.** `NSAllowsArbitraryLoads`
@@ -53,4 +55,6 @@ enforced_by:
 
 - 2026-12-21 -- extend the privacy manifest and six localized system prompts
   to the macOS development target resources; see ADR-017 for its ad hoc
-  development signing and hosted resource tests.
+   development signing and hosted resource tests.
+- 2026-12-24 -- validate the full CI job plan and combined evidence instead
+  of requiring a single serial invocation.

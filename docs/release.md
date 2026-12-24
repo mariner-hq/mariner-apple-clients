@@ -91,8 +91,10 @@ an app or contacting Apple. Logs land in `.build/verify-logs/`.
 
 ### CI toolchain and runner notes
 
-The [verification workflow](../.github/workflows/verify.yml) uses the
-GitHub-hosted `xcode-27` label and pins Xcode 27.3 (27C47) at
+The [verification workflow](../.github/workflows/verify.yml) plans up to five
+concurrent jobs from `scripts/ci/verify_manifest.json`. Planning, release
+tooling tests and final evidence validation run on Ubuntu. Apple jobs use the
+GitHub-hosted `xcode-27` label and pin Xcode 27.3 (27C47) at
 `/Applications/Xcode_27.3.app/Contents/Developer`. The
 [xcode-27 arm64 image readme](https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md)
 documents the installed Xcode build, iOS 27.3 device and simulator SDKs, and
@@ -103,14 +105,13 @@ iPhone simulator and `ui-test` creates a disposable simulator on the newest
 installed runtime. Check `xcrun simctl list runtimes` and available devices on
 the runner before claiming a specific simulator OS.
 
-The workflow installs XcodeGen 2.49.1 and verifies the release zip against
+The project drift job installs XcodeGen 2.49.1 and verifies the release zip against
 SHA-256 `85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b`
 and `Version: 2.49.1`, matching the
 [XcodeGen 2.49.1 release](https://api.github.com/repos/yonaskolb/XcodeGen/releases/tags/2.49.1).
-It pins `actions/checkout` and `actions/upload-artifact` to full commit SHAs,
+The workflow pins checkout and artifact upload/download actions to full commit SHAs,
 requests `contents: read` only, and does not use `pull_request_target` or
-self-hosted runners. The 120-minute job timeout keeps the full gate sequence
-reachable on the standard hosted runner. The runner image can roll; a changed
+self-hosted runners. Each job has its own timeout. The runner image can roll; a changed
 Xcode build, missing alias, changed digest or changed tool version fails the
 preflight checks. When refreshing pins, verify the image inventory, download
 digest, extracted tool version, simulator runtime, project drift, full gates
@@ -122,15 +123,14 @@ after multiple attempts". That means no workflow step executed; confirm GitHub
 status and repository or organization runner settings, and keep the failure
 distinct from gate failures. Do not change the hosted label, lower the Xcode
 version, move public pull requests to self-hosted runners or reduce gates until
-a workflow problem is established. The release owner can re-run only the
-unacquired job from the Actions UI or with
-`gh run rerun <run-id> --job <job-id>`, avoiding repeated loops. Success
-evidence is a job assigned to a named hosted runner with every step green:
-"Check Xcode 27.3 (27C47)", "Install XcodeGen 2.49.1", "Run all verification
-gates" printing `Gates: guards kit-test coverage ios-build ios-test ui-test
-release-build macos-build macos-test project-drift` and `PASS` for every gate,
-`OK -- all selected gates passed.`, the release tooling tests passing, and
-"Check release tooling and unsigned archive" printing
+a workflow problem is established. Once capacity is available, choose
+**Re-run all jobs** in Actions or run `gh run rerun <run-id>`. A partial rerun
+cannot qualify a release: `verify` requires evidence from the same commit,
+run and attempt for every job.
+
+Check that `verify` passed after all ten gates, release tooling tests and the
+unsigned archive succeeded. The four UI partitions must together cover every
+enumerated journey exactly once. Check the `unsigned-archive` log for
 `Validated <version> (<build>): ...` matching `project.yml`.
 
 The unsigned command creates a new `.build/release/unsigned-*/Mariner.xcarchive`

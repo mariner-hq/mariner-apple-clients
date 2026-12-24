@@ -22,11 +22,11 @@ grep -q 'release-build' scripts/verify.sh || fail "verify.sh must wire the relea
 grep -q 'release-build' scripts/adr/guards/adr-008.sh || fail "ADR-008 guard must register release-build"
 grep -q 'ios-test' scripts/verify.sh || fail "verify.sh must wire the ios-test gate"
 require_file .github/workflows/verify.yml
-grep -q 'scripts/verify.sh --all' .github/workflows/verify.yml || fail "CI must run verify.sh --all"
+python3 -B scripts/ci/verify_manifest.py validate --manifest scripts/ci/verify_manifest.json ||
+  fail "CI must cover every gate, UI journey, release tool check and unsigned archive"
 require_file scripts/release/release.py
 require_file scripts/release/test_release.py
 require_file docs/release.md
-grep -Fq 'python3 scripts/release/release.py unsigned' .github/workflows/verify.yml || fail "CI must validate an unsigned archive"
 grep -Fq 'contents: read' .github/workflows/verify.yml || fail "CI must request read-only contents access"
 
 ok "release privacy, localization and build gate contract intact"

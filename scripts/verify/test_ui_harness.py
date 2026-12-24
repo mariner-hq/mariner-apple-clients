@@ -1220,7 +1220,11 @@ class FullRunGuardTests(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/verify.yml").read_text(
             encoding="utf-8"
         )
-        self.assertIn("bash scripts/verify.sh --all", workflow)
+        plan = json.loads((ROOT / "scripts/ci/ui_partitions.json").read_text(encoding="utf-8"))
+        selected = [name for lane in plan["partitions"] for name in lane["journeys"]]
+        self.assertCountEqual(selected, JOURNEYS)
+        self.assertIn("scripts/ci/run_lane.py", workflow)
+        self.assertIn("scripts/ci/aggregate_evidence.py", workflow)
         self.assertNotIn("MARINER_UI_ONLY_TEST", workflow)
         self.assertNotIn("MARINER_UI_TESTS", workflow)
 
