@@ -1374,7 +1374,7 @@ final class SessionUITests: XCTestCase {
         // The player can leave the accessibility tree before its dismissal
         // animation releases hit testing. Wait for the underlying tab first.
         let moreAfterPlayback = tabButtons(app)["More"].firstMatch
-        XCTAssertTrue(waitForHittable(moreAfterPlayback, timeout: 5))
+        XCTAssertTrue(moreAfterPlayback.wait(for: \.isHittable, toEqual: true, timeout: 5))
         select(moreAfterPlayback)
 
         let cancelArrival = app.buttons["Cancel preparation, Arrival"]
