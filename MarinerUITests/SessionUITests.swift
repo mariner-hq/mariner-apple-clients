@@ -1353,6 +1353,7 @@ final class SessionUITests: XCTestCase {
         try markFixturePhase("library_details")
         identityDetails.tap()
         requireElement(app.buttons["Play Interstellar"])
+        requireElement(app.staticTexts["Direct play"])
         app.navigationBars.buttons.firstMatch.tap()
         reveal(identityPlay, in: app, maxSwipes: 6)
         try markFixturePhase("local_resume")
