@@ -79,7 +79,7 @@ struct PersonDetailView: View {
         .marinerScreenBackground()
         .marinerDetailChrome(title: name)
         .task(id: personId) {
-            await personStore.loadPage(personId: personId, client: client)
+            await personStore.loadPageIfNeeded(personId: personId, client: client)
         }
         .sheet(isPresented: $showFilters) {
             BrowseFilterSheet(filter: personStore.creditFilter) { newFilter in
@@ -88,10 +88,10 @@ struct PersonDetailView: View {
                 }
             }
         }
-        .onChange(of: personStore.authExpired) { _, expired in
+        .onChange(of: personStore.authExpired, initial: true) { _, expired in
             if expired { session.handleUnauthorized(for: client) }
         }
-        .onChange(of: personStore.creditsAuthExpired) { _, expired in
+        .onChange(of: personStore.creditsAuthExpired, initial: true) { _, expired in
             if expired { session.handleUnauthorized(for: client) }
         }
     }

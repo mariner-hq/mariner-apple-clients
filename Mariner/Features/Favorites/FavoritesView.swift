@@ -1,6 +1,35 @@
 import MarinerKit
 import SwiftUI
 
+/// Keep the revision above navigation so a confirmed edit reaches a
+/// covered favorites list on return, including edits from another window.
+struct FavoriteChanges: ViewModifier {
+    let client: MarinerClient
+    @State private var revision: UInt64 = 0
+
+    static func publish(for client: MarinerClient) {
+        NotificationCenter.default.post(
+            name: .homeFeedDidChange,
+            object: client.cacheNamespace.uuidString,
+            userInfo: ["favoriteChanged": true]
+        )
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.favoritesRevision, revision)
+            .onReceive(NotificationCenter.default.publisher(for: .homeFeedDidChange)) { note in
+                guard note.userInfo?["favoriteChanged"] as? Bool == true,
+                      note.object as? String == client.cacheNamespace.uuidString else { return }
+                revision &+= 1
+            }
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var favoritesRevision: UInt64 = 0
+}
+
 struct FavoritesView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @MarinerStrings private var strings
@@ -11,6 +40,8 @@ struct FavoritesView: View {
     @Environment(\.marinerLayout) private var layout
     @Environment(\.locale) private var locale
     @AppStorage("mariner.selectedTab") private var selectedTab = 0
+    @Environment(\.favoritesRevision) private var favoritesRevision
+    @State private var loadedRevision: UInt64?
     @State private var store = FavoritesStore()
     @State private var chipLookup = SmartPlaylistLookupStore()
     @State private var showFilters = false
@@ -67,6 +98,7 @@ struct FavoritesView: View {
                 .padding(.bottom, 32)
                 .marinerContentWidth()
         }
+        .refreshable { await store.load(client: client) }
         .marinerScreenBackground()
         .marinerDetailChrome(title: strings.favorites.title)
         .toolbar {
@@ -75,7 +107,19 @@ struct FavoritesView: View {
                 sortButton
             }
         }
-        .task { await store.load(client: client) }
+        .task(id: favoritesRevision) {
+            guard session.isCurrent(client) else { return }
+            let revision = favoritesRevision
+            if loadedRevision == nil { loadedRevision = revision }
+            if loadedRevision != revision {
+                await store.load(client: client)
+            } else {
+                await store.loadIfNeeded(client: client)
+            }
+            if !Task.isCancelled, store.hasLoaded, store.errorMessage == nil {
+                loadedRevision = revision
+            }
+        }
         .task { await downloads?.restoreLocalCopies() }
         .task(id: chipLookupKey) {
             guard !store.filter.genres.isEmpty || !store.filter.people.isEmpty else { return }
@@ -98,7 +142,7 @@ struct FavoritesView: View {
                 Task { await store.setSorts(newSorts, client: client) }
             }
         }
-        .onChange(of: store.authExpired) { _, expired in
+        .onChange(of: store.authExpired, initial: true) { _, expired in
             if expired { session.handleUnauthorized(for: client) }
         }
         .onChange(of: chipLookup.authExpired) { _, expired in

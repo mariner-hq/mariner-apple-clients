@@ -224,7 +224,7 @@ struct BrowseGridView<Header: View>: View {
                 Task { await store.setSorts(newSorts, client: client) }
             }
         }
-        .onChange(of: store.authExpired) { _, expired in
+        .onChange(of: store.authExpired, initial: true) { _, expired in
             if expired {
                 session.handleUnauthorized(for: client)
             }

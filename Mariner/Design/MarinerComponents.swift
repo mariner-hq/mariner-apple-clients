@@ -384,6 +384,8 @@ struct FlowLayout: Layout {
 /// eager stacks. Recheck a short page without resetting row identity or focus.
 struct MarinerPageFooter: View {
     @MarinerStrings private var strings
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
     let state: PageFooter
     let action: () -> Void
 
@@ -393,7 +395,13 @@ struct MarinerPageFooter: View {
             EmptyView()
         case let .automatic(boundary, isLoading):
             ZStack {
-                Color.clear.accessibilityHidden(true)
+                if !isLoading && (voiceOver || switchControl) {
+                    Color.clear.accessibilityRepresentation {
+                        Button(strings.common.loadMore, action: action)
+                    }
+                } else {
+                    Color.clear.accessibilityHidden(true)
+                }
                 if isLoading {
                     HStack {
                         ProgressView().accessibilityHidden(true)
@@ -419,6 +427,11 @@ struct MarinerPageFooter: View {
 
     private func fallback(_ message: String) -> some View {
         MarinerInlineErrorView(message: message, retryTitle: strings.common.loadMore, retry: action)
+            .onAppear {
+                if voiceOver {
+                    AccessibilityNotification.Announcement("\(message) \(strings.common.loadMore)").post()
+                }
+            }
     }
 }
 

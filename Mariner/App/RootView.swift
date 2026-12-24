@@ -125,6 +125,7 @@ struct MainTabView: View {
         .environment(activity)
         .environment(devices)
         .environment(downloads)
+        .modifier(FavoriteChanges(client: session.client))
         .environment(partyDiscovery)
         .task(id: viewerEventsActive) {
             guard viewerEventsActive else {

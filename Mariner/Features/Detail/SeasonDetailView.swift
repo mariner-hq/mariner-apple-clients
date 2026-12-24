@@ -23,9 +23,9 @@ struct SeasonDetailView: View {
         .marinerScreenBackground()
         .marinerDetailChrome()
         .task(id: seasonId) {
-            await store.load(seasonId: seasonId, client: client)
+            await store.loadIfNeeded(seasonId: seasonId, client: client)
         }
-        .onChange(of: store.authExpired) { _, expired in
+        .onChange(of: store.authExpired, initial: true) { _, expired in
             if expired {
                 session.handleUnauthorized(for: client)
             }

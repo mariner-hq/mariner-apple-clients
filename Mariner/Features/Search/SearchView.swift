@@ -56,13 +56,15 @@ struct SearchView: View {
             if store.isSettled(query: trimmed, scope: scope) { return }
             try? await Task.sleep(for: .milliseconds(300))
             guard !Task.isCancelled else { return }
+            guard !store.isSettled(query: trimmed, scope: scope),
+                  !(store.matches(query: trimmed, scope: scope) && store.isLoadingMore) else { return }
             await store.search(query: trimmed, scope: scope, client: client)
         }
         .onChange(of: resultCountAnnouncement) { _, announcement in
             guard let announcement else { return }
             UIAccessibility.post(notification: .announcement, argument: announcement)
         }
-        .onChange(of: store.authExpired) { _, expired in
+        .onChange(of: store.authExpired, initial: true) { _, expired in
             if expired { session.handleUnauthorized(for: client) }
         }
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: strings.search.placeholder)

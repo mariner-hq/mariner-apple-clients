@@ -162,9 +162,11 @@ struct ItemDetailView: View {
                 onWatchTogether: { handleTogetherAction() },
                 onToggleFavorite: {
                     Task {
+                        let previous = store.isFavorite
                         await store.toggleFavorite(client: client)
-                        if store.favoriteError == nil {
-                            NotificationCenter.default.post(name: .homeFeedDidChange, object: nil)
+                        if store.isFavorite != previous, !store.isUpdatingFavorite,
+                           store.favoriteError == nil, !store.authExpired {
+                            FavoriteChanges.publish(for: client)
                         }
                     }
                 }

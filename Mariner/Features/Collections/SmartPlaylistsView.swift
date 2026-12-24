@@ -110,7 +110,7 @@ struct SmartPlaylistDetailView: View {
             }
         }
         .task {
-            await reload()
+            await store.loadIfNeeded(client: client)
         }
         .task {
             await lookup.loadGenres(client: client)
@@ -121,7 +121,7 @@ struct SmartPlaylistDetailView: View {
         .task(id: personIDsKey) {
             await lookup.loadPersonNames(ids: personIDs, client: client)
         }
-        .onChange(of: store.authExpired) { _, expired in
+        .onChange(of: store.authExpired, initial: true) { _, expired in
             if expired { session.handleUnauthorized(for: client) }
         }
         .onChange(of: lookup.authExpired) { _, expired in
