@@ -33,7 +33,7 @@ grep -q 'MarinerMacTests' Mariner.xcodeproj/xcshareddata/xcschemes/MarinerMac.xc
 
 scheme_keys="$(awk '/^schemes:/{flag=1; next} flag && /^  [A-Za-z0-9_-]+:/{print $1}' project.yml)"
 for scheme in Mariner MarinerUITests MarinerMac; do
-  count="$(printf '%s\n' "$scheme_keys" | grep -c "^${scheme}:$" || true)"
+  count="$(printf '%s\n' "$scheme_keys" | grep_filter -c "^${scheme}:$")"
   [ "$count" = "1" ] || fail "project.yml must declare the $scheme scheme exactly once (found $count)"
 done
 

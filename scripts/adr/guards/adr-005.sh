@@ -10,7 +10,7 @@ require_file Mariner/Resources/Assets.xcassets/PortLight.imageset/port-light.svg
 
 forbidden='((^|[^A-Za-z0-9_])Color\((hex|red|white|hue|saturation|brightness):|#colorLiteral|UIColor\(|\.white\b|\.black\b)'
 literal_hits="$(swift_grep "$forbidden" Mariner MarinerMac Packages/MarinerKit/Sources \
-  | grep -v "^${PALETTE}:" || true)"
+  | grep_filter -v "^${PALETTE}:")"
 [ -z "$literal_hits" ] || fail "raw colour literals belong only in MarinerPalette: $literal_hits"
 
 grep -q '@Test' "$PALETTE_TEST" || fail "PaletteTests must contain Swift Testing tests"

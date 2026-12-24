@@ -11,7 +11,7 @@ grep -qE '^  MarinerKit:' project.yml || fail "project.yml must declare the loca
 grep -q 'path: Packages/MarinerKit' project.yml || fail "MarinerKit package must be a local path package"
 grep -q 'product: MarinerKit' project.yml || fail "the app target must depend on MarinerKit"
 
-hits="$(swift_grep '^(import|@_exported import) (UIKit|AppKit)' Packages/MarinerKit/Sources || true)"
+hits="$(swift_grep '^(import|@_exported import) (UIKit|AppKit)' Packages/MarinerKit/Sources)"
 [ -z "$hits" ] || fail "MarinerKit must stay platform-neutral (UIKit/AppKit import): $hits"
 
 if ! grep -rq 'import MarinerKit' Mariner --include='*.swift'; then

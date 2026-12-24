@@ -1650,10 +1650,6 @@ class SchedulerIntegrationTests(unittest.TestCase):
         for name in gate_scheduler.GATE_NAMES:
             write_gate(self.root, name, **kwargs)
 
-    def write_stubs(self, names, **kwargs):
-        for name in names:
-            write_gate(self.root, name, **kwargs)
-
     def test_overlaps_locks_conflicts_priority_and_non_interleaved_logs(self):
         self.write_all_stubs(sleep=0.2, events=True, env_dump=True)
         code, out, err = run_inproc(self.root, gate_scheduler.GATE_NAMES)
@@ -1850,13 +1846,11 @@ class SchedulerIntegrationTests(unittest.TestCase):
             "macos-build",
             "macos-test",
         )
-        self.write_stubs(representative, env_dump=True)
-        # Parent-provided plan/run id must be scrubbed in default mode. The
-        # representative set covers both pairs plus a non-pair gate; the
-        # all-gate run is covered by the overlap and verify --all tests.
+        self.write_all_stubs(env_dump=True)
+        # Every gate must discard inherited plan and run identifiers.
         code, _out, err = run_inproc(
             self.root,
-            representative,
+            gate_scheduler.GATE_NAMES,
             environment={
                 "MARINER_SHARED_BUILD_PLAN": "ios-debug-sim,mac-debug",
                 "MARINER_VERIFY_RUN_ID": "stale-parent",
@@ -1867,7 +1861,7 @@ class SchedulerIntegrationTests(unittest.TestCase):
         manifest = read_manifest(self.root)
         first_run_id = manifest["run_id"]
         self.assertRegex(first_run_id, r"^[A-Za-z0-9._-]+$")
-        for name in representative:
+        for name in gate_scheduler.GATE_NAMES:
             env = read_env_dump(self.root, name)
             self.assertEqual(env["plan"], "__UNSET__")
             self.assertEqual(env["run_id"], first_run_id)

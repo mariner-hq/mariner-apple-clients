@@ -42,6 +42,11 @@ same-run receipts. Each selected pair must list the build before the test
 in serial mode. Both tests still execute. SwiftPM uses distinct scratch
 directories under `.build/swiftpm/` for normal and instrumented tests.
 
+The ADR guards scan files in bounded batches to reduce process startup costs.
+`python3 -B scripts/verify/test_guard_scan_harness.py` checks matching and
+exclusions against fixtures, including violations in the last batch. The
+guards gate runs this suite alongside the other harness regression tests.
+
 For measured local calibration, `MARINER_VERIFY_CPU_CAPACITY` and
 `MARINER_VERIFY_MEMORY_CAPACITY_MB` set scheduling budgets;
 `MARINER_VERIFY_UI_CPU_PER_LANE` and `MARINER_VERIFY_UI_MEMORY_MB_PER_LANE`

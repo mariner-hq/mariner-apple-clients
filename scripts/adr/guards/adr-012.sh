@@ -48,8 +48,8 @@ grep -Fq 'downloads.clearLocalCopies' "$OWNER" \
 grep -Fq 'defaults.removeObject(forKey: key)' "$OWNER" \
   || fail "legacy removal marker must be cleared after verified success"
 
-purge_hits="$(swift_grep 'clearLocalCopies\(' Packages/MarinerKit/Sources || true)"
-other_purge="$(printf '%s\n' "$purge_hits" | grep -v 'DownloadsStore.swift' | grep -v 'SessionDownloads.swift' || true)"
+purge_hits="$(swift_grep 'clearLocalCopies\(' Packages/MarinerKit/Sources)"
+other_purge="$(printf '%s\n' "$purge_hits" | grep_filter -v 'DownloadsStore.swift' | grep_filter -v 'SessionDownloads.swift')"
 [ -z "$other_purge" ] || fail "whole-account purge must stay limited to legacy pending cleanup: $other_purge"
 
 grep -Fq 'DownloadsStore(serverURL: session.serverURL, userID: session.user.id' "$OWNER" \
@@ -69,7 +69,7 @@ grep -Fq 'store.signOut(for: session.client)' Mariner/Features/Account/AccountVi
 grep -Fq 'store.signOut(for: client)' MarinerMac/Features/Account/MacAccountActions.swift \
   || fail "Mac sign-out must route through the session store"
 
-unsafe="$(swift_grep 'DownloadsStore\(|\.stopMonitoring\(|\.handleUnauthorized\([[:space:]]*\)|\.signOut\([[:space:]]*\)' Mariner || true)"
+unsafe="$(swift_grep 'DownloadsStore\(|\.stopMonitoring\(|\.handleUnauthorized\([[:space:]]*\)|\.signOut\([[:space:]]*\)' Mariner)"
 [ -z "$unsafe" ] || fail "views must respect session ownership: $unsafe"
 grep -Eq 'downloads\.localURL' \
   Mariner/Features/Player/PlayerView.swift \

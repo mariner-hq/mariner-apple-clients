@@ -61,3 +61,5 @@ enforced_by:
   journey groups are validated, `--all` and CI reject journey narrowing, and
    `scripts/verify/guards.sh` runs harness regression tests.
 - 2026-12-24 -- add bounded scheduling, isolated simulator lanes and evidence checks.
+- 2026-12-24 -- batch static scans without narrowing their inputs. Regression
+  tests cover scan errors, file exclusions and findings across batch boundaries.
