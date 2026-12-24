@@ -24,6 +24,7 @@ public final class PersonDetailStore {
     public var credits: [LibraryEntry] { creditsStore?.items ?? [] }
     public var creditsTotal: Int { creditsStore?.total ?? 0 }
     public var creditsHasLoaded: Bool { creditsStore?.hasLoaded ?? false }
+    public var creditsPageFooter: PageFooter { creditsStore?.pageFooter ?? .hidden }
     public var creditsHasMore: Bool { creditsStore?.hasMore ?? false }
     public var creditsIsLoading: Bool { creditsStore?.isLoading ?? false }
     public var creditsIsLoadingMore: Bool { creditsStore?.isLoadingMore ?? false }

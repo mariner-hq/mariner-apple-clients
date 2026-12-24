@@ -193,20 +193,40 @@ enum StoreOperation {
     }
 }
 
-/// Ordered deduplication for paginated stores whose cursor/offset pages can
-/// overlap.
+/// Only the end marker changes identity after an append. A short page may
+/// leave it visible even though the scroll position did not change.
+public enum PageFooter: Equatable, Sendable {
+    case hidden
+    case automatic(UUID, isLoading: Bool)
+    case failed(String)
+    case stalled
+}
+
 struct StorePagination: Sendable {
     /// Server rows consumed, independent of the number of unique visible IDs.
     private(set) var offset = 0
     private(set) var hasMore = false
+    private var boundary = UUID()
+    private var consecutiveEmptyAppends = 0
+
+    func footer(state: StoreLoadState, hasMore: Bool) -> PageFooter {
+        guard hasMore, !state.authExpired, !state.isLoading, state.errorMessage == nil else { return .hidden }
+        if let message = state.loadMoreError { return .failed(message) }
+        if !state.isLoadingMore, consecutiveEmptyAppends >= 2 { return .stalled }
+        return .automatic(boundary, isLoading: state.isLoadingMore)
+    }
 
     mutating func replace(count: Int, total: Int) {
         offset = 0
-        advance(count: count, total: total)
+        advance(count: count, total: total, grew: true)
     }
 
-    mutating func advance(count: Int, total: Int) {
-        offset += count
+    /// One fully overlapping or filtered batch can be legitimate. If the
+    /// next one also contributes no rows, stop until an explicit retry.
+    mutating func advance(count: Int, total: Int, grew: Bool, keysetBoundary: Int? = nil) {
+        boundary = UUID()
+        consecutiveEmptyAppends = grew ? 0 : consecutiveEmptyAppends + 1
+        offset = keysetBoundary ?? (offset + count)
         hasMore = count > 0 && offset < total
     }
 

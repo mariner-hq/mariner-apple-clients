@@ -14,6 +14,7 @@ public final class ActivityStore {
 
     private var loadState = StoreLoadState()
     public var isLoading: Bool { loadState.isLoading }
+    public var pageFooter: PageFooter { pagination.footer(state: loadState, hasMore: hasMore) }
     public var isLoadingMore: Bool { loadState.isLoadingMore }
     public var errorMessage: String? { loadState.errorMessage ?? loadState.loadMoreError }
     public var loadMoreError: String? { loadState.loadMoreError }
@@ -108,8 +109,9 @@ public final class ActivityStore {
         if loadState.finishRequest(id), let response = outcome?.applyLoadMore(to: &loadState) {
             updateBoundary(with: response.items)
             page = nextPage
+            let previousCount = entries.count
             entryMembership.appendUnique(response.items, to: &entries) { $0.id }
-            pagination.advance(count: response.items.count, total: response.total)
+            pagination.advance(count: response.items.count, total: response.total, grew: entries.count > previousCount)
             total = response.total
         }
     }

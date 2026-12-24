@@ -198,6 +198,45 @@ struct SearchStoreTests {
         #expect(searchPresentation(store, query: "film", scope: .all) == .results(try #require(store.results)))
     }
 
+    @Test("Filtered pages rearm once per batch, coalesce visibility events and bound invisible work")
+    func filteredPageBoundaries() async {
+        let held = ResponseBarrier()
+        let log = RequestLog()
+        let stub = StubSession { request in
+            log.append(request)
+            let offset = Int(searchQueryItem("offset", request) ?? "") ?? 0
+            let item = offset == 3 ? searchMovie("film") : searchMusic("track\(offset)")
+            let json = searchPage(items: [item], total: 4, offset: offset)
+            if offset == 1 { return held.hold(.init(json: json)) }
+            return .init(json: json)
+        }
+        defer { stub.invalidate() }
+        let mariner = client(stub)
+        let store = SearchStore()
+        await store.search(query: "film", scope: .all, client: mariner)
+        guard case let .automatic(boundary, false) = store.pageFooter else {
+            Issue.record("A filtered first page must still trigger pagination")
+            return
+        }
+        let append = Task { await store.loadMore(scope: .all, client: mariner) }
+        await held.waitForRequest()
+        #expect(store.pageFooter == .automatic(boundary, isLoading: true))
+        await store.loadMore(scope: .all, client: mariner)
+        held.release()
+        await append.value
+        guard case let .automatic(next, false) = store.pageFooter else {
+            Issue.record("A short page did not rearm")
+            return
+        }
+        #expect(next != boundary)
+        await store.loadMore(scope: .all, client: mariner)
+        #expect(store.pageFooter == .stalled)
+        await store.loadMore(scope: .all, client: mariner)
+        #expect(store.results?.items.map(\.id) == ["film"])
+        #expect(store.pageFooter == .hidden)
+        #expect(log.requests.compactMap { searchQueryItem("offset", $0) } == ["0", "1", "2", "3"])
+    }
+
     @Test("final hidden-only page and music-only results stay honest")
     func hiddenOnlyFinalPage() async throws {
         let stub = StubSession { _ in

@@ -24,6 +24,7 @@ public final class BrowseStore {
 
     private var loadState = StoreLoadState()
     public var isLoading: Bool { loadState.isLoading }
+    public var pageFooter: PageFooter { pagination.footer(state: loadState, hasMore: hasMore) }
     public var isLoadingMore: Bool { loadState.isLoadingMore }
     public var errorMessage: String? { loadState.errorMessage }
     public var loadMoreError: String? { loadState.loadMoreError }
@@ -33,6 +34,7 @@ public final class BrowseStore {
     private var pagination = StorePagination()
     private var listingGeneration: UInt64 = 0
     @ObservationIgnored private var itemMembership = StoreMembership()
+    @ObservationIgnored private var consumedCursors: Set<String> = []
     @ObservationIgnored private var loadWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
     @ObservationIgnored var onLoadWaiterRegistered: (() -> Void)?
     var waitingLoadCount: Int { loadWaiters.count }
@@ -132,6 +134,7 @@ public final class BrowseStore {
         }
         if loadState.finishRequest(id) {
             if let page = outcome?.applyPrimary(to: &loadState) {
+                consumedCursors.removeAll()
                 itemMembership.replace(with: page.items) { $0.id }
                 items = page.items
                 total = page.total
@@ -192,6 +195,7 @@ public final class BrowseStore {
 
     private func resetListing() {
         listingGeneration &+= 1
+        consumedCursors.removeAll()
         itemMembership.reset()
         items = []
         total = 0
@@ -246,21 +250,25 @@ public final class BrowseStore {
         )
         let outcome = await StoreOperation.cancellable { try await client.browse(request) }
         if loadState.finishRequest(id), let page = outcome?.applyLoadMore(to: &loadState) {
+            let previousCount = items.count
             itemMembership.appendUnique(page.items, to: &items) { $0.id }
             total = page.total
-            if request.cursor == nil {
-                pagination.advance(count: page.items.count, total: total)
-            } else {
-                // Keyset pages can overlap. Resume offset paging at the
-                // visible boundary once the server stops advancing the cursor.
-                pagination.replace(count: page.items.isEmpty ? 0 : items.count, total: total)
-            }
+            // Keyset pages can overlap. Fall back to the visible boundary
+            // on a cursor cycle, but never consume a cursor on failure.
+            if let cursor = request.cursor { consumedCursors.insert(cursor) }
+            pagination.advance(
+                count: page.items.count,
+                total: total,
+                grew: items.count > previousCount,
+                keysetBoundary: request.cursor == nil ? nil : items.count
+            )
             if page.items.isEmpty {
                 nextCursor = nil
                 total = min(total, items.count)
             } else {
-                let cursor = page.nextCursor?.trimmedNonEmpty
-                nextCursor = cursor == request.cursor ? nil : cursor
+                nextCursor = page.nextCursor?.trimmedNonEmpty.flatMap {
+                    consumedCursors.contains($0) ? nil : $0
+                }
             }
         }
     }

@@ -136,6 +136,61 @@ struct PaginationMembershipTests {
         #expect(items == ["b", "a"])
     }
 
+    @Test("Cycling cursors fall back to offsets without replaying a consumed cursor")
+    func cyclingCursors() async {
+        let log = RequestLog()
+        let stub = StubSession { request in
+            log.append(request)
+            switch log.requests.count {
+            case 1: return .init(json: pmBrowsePage(["m1"], total: 4, cursor: "a"))
+            case 2: return .init(json: pmBrowsePage(["m2"], total: 4, cursor: "b"))
+            case 3: return .init(json: pmBrowsePage(["m3"], total: 4, cursor: "a"))
+            default: return .init(json: pmBrowsePage(["m4"], total: 4, offset: 3, cursor: "b"))
+            }
+        }
+        defer { stub.invalidate() }
+        let mariner = client(stub)
+        let store = BrowseStore(scope: .all, pageSize: 1)
+        await store.load(client: mariner)
+        for _ in 0..<3 { await store.loadMore(client: mariner) }
+        #expect(log.requests.compactMap { pmBody($0)["cursor"] as? String } == ["a", "b"])
+        #expect(log.requests.compactMap { pmBody($0)["offset"] as? Int } == [3])
+        #expect(!store.hasMore)
+    }
+
+    @Test("An overlapping feed stops automatic paging on a stall or error, then resumes after retry")
+    func automaticPaging() async {
+        let log = RequestLog()
+        let stub = StubSession { request in
+            log.append(request)
+            switch log.requests.count {
+            case 1...3: return .init(json: pmBrowsePage(["m1"], total: 5))
+            case 4: return .init(status: 422, json: #"{"code":"invalid"}"#)
+            case 5: return .init(json: pmBrowsePage(["m2"], total: 5, offset: 3))
+            default: return .init(json: pmBrowsePage(["m3"], total: 5, offset: 4))
+            }
+        }
+        defer { stub.invalidate() }
+        let mariner = client(stub)
+        let store = BrowseStore(scope: .all, pageSize: 1)
+        #expect(store.pageFooter == .hidden)
+        await store.load(client: mariner)
+        let first = store.pageFooter
+        guard case .automatic = first else { Issue.record("Expected a visible-end trigger"); return }
+        await store.loadMore(client: mariner)
+        #expect(store.pageFooter != first)
+        await store.loadMore(client: mariner)
+        #expect(store.pageFooter == .stalled)
+        await store.loadMore(client: mariner)
+        #expect(store.pageFooter == .failed(AppLanguage.strings.errors.requestRejected))
+        #expect(store.items.map(\.id) == ["m1"])
+        await store.loadMore(client: mariner)
+        guard case .automatic = store.pageFooter else { Issue.record("Retry did not resume paging"); return }
+        await store.loadMore(client: mariner)
+        #expect(store.pageFooter == .hidden)
+        #expect(log.requests.compactMap { pmBody($0)["offset"] as? Int } == [1, 2, 3, 3, 4])
+    }
+
     @Test("BrowseStore replaces membership on refresh and sort resets while keeping raw offsets")
     func browseMembership() async {
         let log = RequestLog()

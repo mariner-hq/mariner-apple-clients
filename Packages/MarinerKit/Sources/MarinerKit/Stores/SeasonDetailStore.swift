@@ -12,6 +12,7 @@ public final class SeasonDetailStore {
     public private(set) var hasLoadedEpisodes = false
     private var loadState = StoreLoadState()
     public var isLoading: Bool { loadState.isLoading }
+    public var pageFooter: PageFooter { pagination.footer(state: loadState, hasMore: hasMore) }
     public var isLoadingMore: Bool { loadState.isLoadingMore }
     public var errorMessage: String? { loadState.errorMessage }
     public var loadMoreError: String? { loadState.loadMoreError }
@@ -133,8 +134,9 @@ public final class SeasonDetailStore {
             )
         }
         if loadState.finishRequest(id), let page = outcome?.applyLoadMore(to: &loadState) {
+            let previousCount = episodes.count
             episodeMembership.appendUnique(page.items, to: &episodes) { $0.id }
-            pagination.advance(count: page.items.count, total: page.total)
+            pagination.advance(count: page.items.count, total: page.total, grew: episodes.count > previousCount)
             total = page.items.isEmpty ? episodes.count : page.total
             hasLoadedEpisodes = true
         }

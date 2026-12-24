@@ -12,6 +12,7 @@ extension AppStrings {
         public let loading: String
         public let loadMore: String
         public let loadingMore: String
+        public let paginationStalled: String
         public let tryAgain: String
         public let retrySave: String
         public let dismiss: String

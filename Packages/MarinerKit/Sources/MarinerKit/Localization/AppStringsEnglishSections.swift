@@ -11,6 +11,7 @@ extension AppStrings {
         loading: "Loading...",
         loadMore: "Load more",
         loadingMore: "Loading more",
+        paginationStalled: "The last two batches added no new results.",
         tryAgain: "Try again",
         retrySave: "Retry save",
         dismiss: "Dismiss",

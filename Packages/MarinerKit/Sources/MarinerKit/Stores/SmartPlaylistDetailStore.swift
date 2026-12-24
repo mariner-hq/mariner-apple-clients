@@ -17,6 +17,7 @@ public final class SmartPlaylistDetailStore {
     private var pagination = StorePagination()
     @ObservationIgnored private var itemMembership = StoreMembership()
     public var isLoading: Bool { loadState.isLoading }
+    public var pageFooter: PageFooter { pagination.footer(state: loadState, hasMore: hasMore) }
     public var isLoadingMore: Bool { loadState.isLoadingMore }
     public var errorMessage: String? { loadState.errorMessage ?? loadState.loadMoreError }
     public var loadError: String? { loadState.errorMessage }
@@ -56,8 +57,9 @@ public final class SmartPlaylistDetailStore {
             )
         }
         if loadState.finishRequest(id), let page = outcome?.applyLoadMore(to: &loadState) {
+            let previousCount = items.count
             itemMembership.appendUnique(page.items, to: &items) { $0.id }
-            pagination.advance(count: page.items.count, total: page.total)
+            pagination.advance(count: page.items.count, total: page.total, grew: items.count > previousCount)
             total = page.total
         }
     }

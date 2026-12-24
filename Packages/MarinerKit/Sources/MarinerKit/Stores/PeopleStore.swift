@@ -13,6 +13,7 @@ public final class PeopleStore {
 
     private var loadState = StoreLoadState()
     public var isLoading: Bool { loadState.isLoading }
+    public var pageFooter: PageFooter { pagination.footer(state: loadState, hasMore: hasMore) }
     public var isLoadingMore: Bool { loadState.isLoadingMore }
     public var errorMessage: String? { loadState.errorMessage }
     public var loadMoreError: String? { loadState.loadMoreError }
@@ -141,8 +142,9 @@ public final class PeopleStore {
               sort == requestedSort,
               roles == requestedRoles,
               let page = outcome?.applyLoadMore(to: &loadState) else { return }
+        let previousCount = people.count
         peopleMembership.appendUnique(page.people, to: &people) { $0.id }
-        pagination.advance(count: page.people.count, total: page.total)
+        pagination.advance(count: page.people.count, total: page.total, grew: people.count > previousCount)
         total = page.people.isEmpty ? people.count : page.total
     }
 }

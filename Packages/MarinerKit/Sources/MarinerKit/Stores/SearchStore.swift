@@ -164,6 +164,7 @@ public final class SearchStore {
 
     private var loadState = StoreLoadState()
     public var isLoading: Bool { loadState.isLoading }
+    public var pageFooter: PageFooter { pagination.footer(state: loadState, hasMore: hasMore) }
     public var isLoadingMore: Bool { loadState.isLoadingMore }
     public var errorMessage: String? { loadState.errorMessage }
     public var loadMoreError: String? { loadState.loadMoreError }
@@ -263,10 +264,10 @@ public final class SearchStore {
             )
         }
         if loadState.finishRequest(id), let page = outcome?.applyLoadMore(to: &loadState) {
-            pagination.advance(count: page.items.count, total: page.total)
             var appended = results.items
             let visible = visibleItems(page.items, scope: scope)
             itemMembership.appendUnique(visible, to: &appended) { $0.id }
+            pagination.advance(count: page.items.count, total: page.total, grew: appended.count > results.items.count)
             var people = results.people
             peopleMembership.appendUnique(page.people, to: &people) { $0.id }
             self.results = SearchResponse(
