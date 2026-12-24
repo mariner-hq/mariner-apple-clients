@@ -2292,6 +2292,7 @@ class FakeUiRuntime:
         self.simulators = []
         self.build_calls = []
         self.delete_calls = []
+        self.successful_delete_calls = []
         self.enumerate_calls = []
         self.reset_calls = []
         self.invocations = []
@@ -2333,7 +2334,7 @@ class FakeUiRuntime:
                 }]
             })
         if args[:2] == ("list", "devices"):
-            deleted = {call[-1] for call in self.delete_calls}
+            deleted = {call[-1] for call in self.successful_delete_calls}
             active = [
                 {"udid": udid, "name": f"Mariner UI {index}", "state": "Shutdown"}
                 for index, udid in enumerate(self.simulators)
@@ -2360,6 +2361,7 @@ class FakeUiRuntime:
                 return subprocess.CompletedProcess(
                     command, 7, stderr="delete failed"
                 )
+            self.successful_delete_calls.append(command)
         return subprocess.CompletedProcess(command, 0)
 
     def fake_enumerate(self, base_command, environment, **kwargs):
@@ -2418,6 +2420,7 @@ class FakeUiRuntime:
                 return ui_fixture.CommandResult(
                     7, "delete failed\n", False, 0.01, None
                 )
+            self.successful_delete_calls.append(command)
             return ui_fixture.CommandResult(0, "", False, 0.01, None)
         journey = next(
             argument.rsplit("/", 1)[1]
@@ -6134,6 +6137,520 @@ class DeadlineCancellationRegressionTests(unittest.TestCase):
                 pid = int(pidfile.read_text(encoding="utf-8").strip())
                 self.addCleanup(self._kill_if_alive, pid)
                 self.assertTrue(wait_until_not_alive(pid))
+
+
+    def test_cancellation_during_final_publication_check_revokes_pass_artifacts(self):
+        with tempfile.TemporaryDirectory() as temp:
+            manifest_path = self._write_manifest(temp)
+            run_id = "run-final-check-cancel"
+            env, report_path = self._partition_env(
+                temp, run_id, manifest_path
+            )
+            receipt_dir = Path(temp) / "leases"
+            evidence_root = Path(env["MARINER_UI_EVIDENCE_ROOT"])
+            runtime = FakeUiRuntime()
+            cancel = threading.Event()
+            observed = {}
+            original_snapshot = ui_fixture.ActiveChildren.snapshot
+
+            def snapshot_then_cancel(self):
+                result = original_snapshot(self)
+                if not cancel.is_set():
+                    try:
+                        files = list(
+                            evidence_root.glob("**/evidence.json")
+                        )
+                    except OSError:
+                        files = []
+                    for path in files:
+                        try:
+                            payload = json.loads(
+                                path.read_text(encoding="utf-8")
+                            )
+                        except (OSError, ValueError):
+                            continue
+                        if payload.get("status") == "passed":
+                            observed["triggered"] = True
+                            observed["report_existed"] = report_path.exists()
+                            cancel.set()
+                            break
+                return result
+
+            with patch.object(
+                ui_fixture, "RECEIPT_DIRECTORY", receipt_dir
+            ), patch.object(
+                ui_fixture.ActiveChildren,
+                "snapshot",
+                snapshot_then_cancel,
+            ), patch.dict(os.environ, env, clear=True), runtime, contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()), working_directory(temp):
+                with self.assertRaisesRegex(RuntimeError, "cancelled"):
+                    ui_fixture.run(cancel_event=cancel)
+            self.assertTrue(observed.get("triggered"))
+            self.assertTrue(observed.get("report_existed"))
+            self.assertFalse(report_path.exists())
+            receipt = json.loads(
+                (receipt_dir / f"{run_id}.json").read_text(encoding="utf-8")
+            )
+            self.assertTrue(receipt["cleanup_confirmed"])
+            evidence_files = find_evidence_files(
+                os.path.join(temp, "evidence")
+            )
+            self.assertEqual(len(evidence_files), 1)
+            evidence = ui_evidence.load_evidence(evidence_files[0])
+            self.assertEqual(evidence["status"], "cancelled")
+            self.assertFalse(evidence["complete"])
+            self.assertTrue(
+                any(
+                    "final publication check" in item
+                    for item in evidence["failures"]
+                )
+            )
+
+    def test_timeout_retirement_cancel_after_delete_reconciles_absent_device(self):
+        selected = list(JOURNEYS[:2])
+        calls = {"count": 0}
+
+        def factory(context):
+            calls["count"] += 1
+            return ui_fixture.CommandResult(
+                1, "", True, 0.05, "UI journey timed out after 0.05s"
+            )
+
+        with tempfile.TemporaryDirectory() as temp:
+            receipt_dir = Path(temp) / "leases"
+            run_id = "run-retirement-reconcile"
+            env = temp_ui_environment(
+                temp,
+                MARINER_UI_LANES="1",
+                MARINER_UI_TESTS=",".join(selected),
+                MARINER_VERIFY_RUN_ID=run_id,
+            )
+            runtime = FakeUiRuntime(bounded_factory=factory)
+            original_simctl = runtime.fake_simctl
+            fake_bounded = runtime.fake_bounded
+            state = {
+                "present": set(),
+                "retirement_deletes": [],
+                "cleanup_deletes": [],
+                "list_devices_calls": 0,
+            }
+
+            def selected_simctl(*args, **kwargs):
+                runtime.simctl_calls.append((list(args), dict(kwargs)))
+                if args[:1] == ("create",):
+                    udid = original_simctl(*args, **kwargs)
+                    state["present"].add(udid)
+                    return udid
+                if args[:2] == ("list", "devices"):
+                    state["list_devices_calls"] += 1
+                    devices = [
+                        {
+                            "udid": udid,
+                            "name": "Mariner UI owned",
+                            "state": "Shutdown",
+                        }
+                        for udid in sorted(state["present"])
+                    ]
+                    return json.dumps(
+                        {"devices": {"runtime-id": devices}}
+                    )
+                return original_simctl(*args, **kwargs)
+
+            runtime.fake_simctl = selected_simctl
+
+            def selected_bounded(command, **kwargs):
+                command = list(command)
+                if command[:3] == ["xcrun", "simctl", "delete"]:
+                    udid = command[-1]
+                    if kwargs.get("cancel_event") is not None:
+                        state["retirement_deletes"].append(udid)
+                        state["present"].discard(udid)
+                        kwargs["cancel_event"].set()
+                        return ui_fixture.CommandResult(
+                            0, "", False, 0.01, None
+                        )
+                    state["cleanup_deletes"].append(udid)
+                    return ui_fixture.CommandResult(
+                        7,
+                        "",
+                        False,
+                        0.01,
+                        "simctl delete exited with status 7",
+                    )
+                return fake_bounded(command, **kwargs)
+
+            stdout = io.StringIO()
+            with patch.object(
+                ui_fixture, "RECEIPT_DIRECTORY", receipt_dir
+            ), patch.dict(os.environ, env, clear=True), runtime, patch.object(
+                ui_fixture,
+                "run_bounded_command",
+                side_effect=selected_bounded,
+            ), contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaisesRegex(RuntimeError, "UI journeys failed"):
+                    ui_fixture.run()
+            self.assertEqual(calls["count"], 1)
+            self.assertEqual(
+                state["retirement_deletes"], ["OWNED-SIM-1"]
+            )
+            self.assertEqual(
+                state["cleanup_deletes"], ["OWNED-SIM-1"]
+            )
+            self.assertGreaterEqual(state["list_devices_calls"], 1)
+            self.assertIn(
+                "Deleted owned disposable simulator", stdout.getvalue()
+            )
+            receipt = json.loads(
+                (receipt_dir / f"{run_id}.json").read_text(encoding="utf-8")
+            )
+            self.assertTrue(receipt["cleanup_confirmed"])
+            self.assertEqual(receipt["unresolved_simulators"], [])
+            self.assertEqual(receipt["unresolved_children"], [])
+            evidence_files = find_evidence_files(
+                os.path.join(temp, "evidence")
+            )
+            self.assertEqual(len(evidence_files), 1)
+            evidence = ui_evidence.load_evidence(evidence_files[0])
+            self.assertEqual(evidence["status"], "cancelled")
+            self.assertFalse(evidence["complete"])
+            statuses = {
+                record["journey"]: record["status"]
+                for record in evidence["journeys"]
+            }
+            self.assertEqual(statuses[selected[0]], "timed_out")
+            self.assertEqual(statuses[selected[1]], "cancelled")
+
+    def test_delete_failure_reconciles_loaded_owned_udid_and_fails_closed(self):
+        failure = ui_fixture.CommandResult(
+            7, "", False, 0.01, "simctl delete exited with status 7"
+        )
+        with patch.object(
+            ui_fixture, "run_bounded_command", return_value=failure
+        ):
+            with patch.object(
+                ui_fixture,
+                "simctl",
+                return_value=json.dumps({
+                    "devices": {
+                        "runtime-id": [
+                            {
+                                "udid": "FOREIGN-SIM",
+                                "name": "Foreign",
+                                "state": "Shutdown",
+                            }
+                        ]
+                    }
+                }),
+            ) as simctl:
+                report = ui_fixture.delete_owned_simulator_report(
+                    "OWNED-SIM", owned_udid="OWNED-SIM", timeout=5
+                )
+            self.assertTrue(report["deleted"])
+            self.assertIsNone(report["error"])
+            self.assertEqual(
+                simctl.call_args.args, ("list", "devices", "-j")
+            )
+            self.assertTrue(simctl.call_args.kwargs["force_owned"])
+
+            with patch.object(
+                ui_fixture,
+                "simctl",
+                return_value=json.dumps({
+                    "devices": {
+                        "runtime-id": [
+                            {
+                                "udid": "OWNED-SIM",
+                                "name": "Owned",
+                                "state": "Shutdown",
+                            }
+                        ]
+                    }
+                }),
+            ):
+                report = ui_fixture.delete_owned_simulator_report(
+                    "OWNED-SIM", owned_udid="OWNED-SIM", timeout=5
+                )
+            self.assertFalse(report["deleted"])
+            self.assertIn("still listed after failed delete", report["error"])
+
+            for malformed in (
+                json.dumps({"devices": {"rt": "bad"}}),
+                "not-json",
+                json.dumps({"devices": {"rt": [{"name": "missing-udid"}]}}),
+            ):
+                with self.subTest(malformed=malformed), patch.object(
+                    ui_fixture, "simctl", return_value=malformed
+                ):
+                    report = ui_fixture.delete_owned_simulator_report(
+                        "OWNED-SIM", owned_udid="OWNED-SIM", timeout=5
+                    )
+                    self.assertFalse(report["deleted"])
+                    self.assertIn(
+                        "could not reconcile absent simulator",
+                        report["error"],
+                    )
+
+            with patch.object(
+                ui_fixture,
+                "simctl",
+                side_effect=RuntimeError("simctl list devices timed out"),
+            ):
+                report = ui_fixture.delete_owned_simulator_report(
+                    "OWNED-SIM", owned_udid="OWNED-SIM", timeout=5
+                )
+            self.assertFalse(report["deleted"])
+            self.assertIn(
+                "could not reconcile absent simulator", report["error"]
+            )
+            self.assertIn(
+                "simctl list devices timed out", report["error"]
+            )
+
+    def test_run_bounded_captures_stderr_separately_and_drains_noise(self):
+        with tempfile.TemporaryDirectory() as temp:
+            marker = Path(temp) / "noise.out"
+            script = (
+                "import json, sys\n"
+                "sys.stderr.write('warning noise\\n' * 5000)\n"
+                "sys.stderr.write('X' * 200000)\n"
+                "sys.stderr.flush()\n"
+                "sys.stdout.write(json.dumps({'ok': True}) + '\\n')\n"
+                "sys.stdout.flush()\n"
+                "open(sys.argv[1], 'w').write('done')\n"
+            )
+            stream = io.StringIO()
+            result = ui_fixture.run_bounded_command(
+                [sys.executable, "-c", script, str(marker)],
+                env=dict(os.environ),
+                label="structured stderr test",
+                timeout=5.0,
+                progress_interval=60.0,
+                output_stream=stream,
+                separate_stderr=True,
+            )
+            self.assertEqual(result.returncode, 0)
+            self.assertEqual(json.loads(result.output), {"ok": True})
+            self.assertIn("warning noise", result.stderr)
+            self.assertIn("X" * 200000, result.stderr)
+            self.assertGreaterEqual(len(result.stderr), 5000 * 14)
+            self.assertNotIn("warning noise", result.output)
+            self.assertTrue(marker.exists())
+            self.assertNotIn("warning noise", stream.getvalue())
+
+            failing = ui_fixture.run_bounded_command(
+                [
+                    "bash",
+                    "-c",
+                    "echo \"tool diagnostic\" >&2; "
+                    "echo '{\"partial\": true}'; exit 9",
+                ],
+                env=dict(os.environ),
+                label="failing structured tool",
+                timeout=5.0,
+                progress_interval=60.0,
+                output_stream=io.StringIO(),
+                separate_stderr=True,
+            )
+            self.assertEqual(failing.returncode, 9)
+            self.assertIn("tool diagnostic", failing.stderr)
+            self.assertEqual(json.loads(failing.output), {"partial": True})
+
+    def test_plutil_and_simctl_structured_json_survive_stderr_noise(self):
+        with tempfile.TemporaryDirectory() as temp:
+            bin_dir = Path(temp) / "bin"
+            bin_dir.mkdir()
+            plutil = bin_dir / "plutil"
+            plutil.write_text(
+                "#!/bin/bash\n"
+                "echo 'plutil warning noise' >&2\n"
+                "if [ \"${FAKE_PLUTIL_FAIL:-0}\" = \"1\" ]; then\n"
+                "  echo 'plutil diagnostic boom' >&2\n"
+                "  exit 3\n"
+                "fi\n"
+                "printf '%s\\n' '{\"com.apple\":{}}'\n",
+                encoding="utf-8",
+            )
+            plutil.chmod(0o755)
+            xcrun = bin_dir / "xcrun"
+            xcrun.write_text(
+                "#!/bin/bash\n"
+                "echo 'xcrun warning noise' >&2\n"
+                "if [ \"${FAKE_SIMCTL_FAIL:-0}\" = \"1\" ]; then\n"
+                "  echo 'simctl diagnostic boom' >&2\n"
+                "  exit 4\n"
+                "fi\n"
+                "if [ \"$1\" = \"simctl\" ] && [ \"$2\" = \"list\" ] && [ \"$3\" = \"devices\" ]; then\n"
+                "  printf '%s\\n' '{\"devices\":{\"rt\":[{\"udid\":\"OWNED-SIM-1\",\"name\":\"Owned\",\"state\":\"Shutdown\"}]}}'\n"
+                "  exit 0\n"
+                "fi\n"
+                "exit 0\n",
+                encoding="utf-8",
+            )
+            xcrun.chmod(0o755)
+            env = os.environ.copy()
+            env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
+            with patch.dict(os.environ, env, clear=True):
+                parsed = ui_fixture.parse_simctl_listapps(
+                    "{'com.apple'=1;}", timeout=5
+                )
+                self.assertEqual(parsed, {"com.apple": {}})
+                output = ui_fixture.simctl(
+                    "list", "devices", "-j",
+                    timeout=5,
+                    force_owned=True,
+                )
+                self.assertNotIn("warning noise", output)
+                self.assertEqual(
+                    ui_fixture.parse_simctl_devices(output)[0]["udid"],
+                    "OWNED-SIM-1",
+                )
+                with patch.dict(
+                    os.environ, {"FAKE_SIMCTL_FAIL": "1"}, clear=False
+                ):
+                    with self.assertRaisesRegex(
+                        RuntimeError,
+                        "simctl list devices exited with status 4: "
+                        "xcrun warning noise\\s+simctl diagnostic boom",
+                    ):
+                        ui_fixture.simctl(
+                            "list", "devices", "-j",
+                            timeout=5,
+                            force_owned=True,
+                        )
+            env_fail = env.copy()
+            env_fail["FAKE_PLUTIL_FAIL"] = "1"
+            with patch.dict(os.environ, env_fail, clear=True):
+                with self.assertRaisesRegex(
+                    RuntimeError,
+                    "could not parse simctl listapps output: "
+                    "plutil warning noise\\s+plutil diagnostic boom",
+                ):
+                    ui_fixture.parse_simctl_listapps(
+                        "{'com.apple'=1;}", timeout=5
+                    )
+
+    def test_xcresult_validation_ignores_stderr_noise_and_fails_on_tool_error(self):
+        journey = JOURNEYS[0]
+        with tempfile.TemporaryDirectory() as temp:
+            bin_dir = Path(temp) / "bin"
+            bin_dir.mkdir()
+            xcrun = bin_dir / "xcrun"
+            xcrun.write_text(
+                "#!/usr/bin/env python3\n"
+                "import json, os, sys\n"
+                "args = sys.argv[1:]\n"
+                "if not args or args[0] != 'xcresulttool':\n"
+                "    print('unexpected xcrun args: ' + ' '.join(args), file=sys.stderr)\n"
+                "    sys.exit(64)\n"
+                "print('xcresulttool warning noise', file=sys.stderr)\n"
+                "if os.environ.get('FAKE_XCRESULT_FAIL') == '1':\n"
+                "    print('xcresulttool diagnostic boom', file=sys.stderr)\n"
+                "    sys.exit(7)\n"
+                "operation = args[3] if len(args) > 3 else ''\n"
+                "if operation == 'summary':\n"
+                "    payload = {'result': 'Passed', 'totalTestCount': 1, "
+                "'passedTests': 1, 'failedTests': 0, 'skippedTests': 0, "
+                "'expectedFailures': 0, 'testFailures': []}\n"
+                "elif operation == 'tests':\n"
+                "    payload = {'testNodes': [{'nodeType': 'Test Plan', "
+                "'name': 'MarinerUITests', 'children': [{'nodeType': 'Test Suite', "
+                "'name': 'SessionUITests', 'children': [{'nodeType': 'Test Case', "
+                f"'name': '{journey}()', 'nodeIdentifier': 'SessionUITests/{journey}()', "
+                f"'nodeIdentifierURL': 'test://com.apple.xcode/Mariner/MarinerUITests/SessionUITests/{journey}', "
+                "'result': 'Passed'}]}]}]}\n"
+                "else:\n"
+                "    print('unknown xcresulttool operation: ' + operation, file=sys.stderr)\n"
+                "    sys.exit(65)\n"
+                "print(json.dumps(payload))\n",
+                encoding="utf-8",
+            )
+            xcrun.chmod(0o755)
+            real_validate = ui_evidence.validate_xcresult_bundle
+            real_bounded = ui_fixture.run_bounded_command
+
+            def validate_with_real_runner(
+                bundle_path,
+                expected_journeys,
+                *,
+                timeout=ui_evidence.DEFAULT_XCRESULT_TIMEOUT,
+                cancel_event=None,
+                command_runner=None,
+            ):
+                with patch.object(
+                    ui_fixture, "run_bounded_command", real_bounded
+                ):
+                    return real_validate(
+                        bundle_path,
+                        expected_journeys,
+                        timeout=timeout,
+                        cancel_event=cancel_event,
+                        command_runner=command_runner,
+                    )
+
+            for mode in ("noise", "fail"):
+                with self.subTest(mode=mode):
+                    run_id = f"run-xcresult-stderr-{mode}"
+                    env = temp_ui_environment(
+                        temp,
+                        MARINER_UI_LANES="1",
+                        MARINER_UI_TESTS=journey,
+                        MARINER_VERIFY_RUN_ID=run_id,
+                        MARINER_UI_CLEANUP_GRACE="1.0",
+                    )
+                    env["MARINER_UI_EVIDENCE_ROOT"] = os.path.join(
+                        temp, f"evidence-{mode}"
+                    )
+                    env["PATH"] = (
+                        f"{bin_dir}:{os.environ.get('PATH', '')}"
+                    )
+                    if mode == "fail":
+                        env["FAKE_XCRESULT_FAIL"] = "1"
+                    receipt_dir = Path(temp) / "leases"
+                    runtime = FakeUiRuntime()
+                    with patch.object(
+                        ui_fixture,
+                        "RECEIPT_DIRECTORY",
+                        receipt_dir,
+                    ), patch.dict(
+                        os.environ, env, clear=True
+                    ), runtime, patch.object(
+                        ui_evidence,
+                        "validate_xcresult_bundle",
+                        side_effect=validate_with_real_runner,
+                    ), contextlib.redirect_stdout(
+                        io.StringIO()
+                    ), contextlib.redirect_stderr(io.StringIO()):
+                        if mode == "fail":
+                            with self.assertRaisesRegex(
+                                RuntimeError,
+                                "xcresulttool diagnostic boom",
+                            ):
+                                ui_fixture.run()
+                        else:
+                            ui_fixture.run()
+                    receipt = json.loads(
+                        (receipt_dir / f"{run_id}.json").read_text(
+                            encoding="utf-8"
+                        )
+                    )
+                    self.assertTrue(receipt["cleanup_confirmed"])
+                    evidence_files = find_evidence_files(
+                        os.path.join(temp, f"evidence-{mode}")
+                    )
+                    self.assertEqual(len(evidence_files), 1)
+                    evidence = ui_evidence.load_evidence(evidence_files[0])
+                    if mode == "noise":
+                        self.assertEqual(evidence["status"], "passed")
+                        self.assertTrue(evidence["complete"])
+                    else:
+                        self.assertEqual(evidence["status"], "failed")
+                        self.assertFalse(evidence["complete"])
+                        self.assertTrue(
+                            any(
+                                "xcresulttool diagnostic boom" in item
+                                for item in evidence["failures"]
+                            )
+                        )
 
 
 class PlaybackDeleteRegressionTests(unittest.TestCase):

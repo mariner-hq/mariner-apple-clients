@@ -606,6 +606,17 @@ def _run_cancellable_tool(command, timeout, label, cancel_event):
     )
 
 
+def _tool_diagnostics(completed):
+    stdout = (completed.stdout or "").strip()
+    stderr = (completed.stderr or "").strip()
+    parts = []
+    if stderr:
+        parts.append(stderr)
+    if stdout and stdout != stderr:
+        parts.append(stdout)
+    return "; ".join(parts)
+
+
 def _xcresult_tool(args, bundle_path, timeout, label, *,
                    cancel_event=None, command_runner=None):
     if (
@@ -657,11 +668,15 @@ def _xcresult_tool(args, bundle_path, timeout, label, *,
     if getattr(completed, "cancelled", False):
         raise XcresultCancelled(f"{tool_label} was cancelled")
     if getattr(completed, "timed_out", False):
-        _fail(f"{tool_label} timed out after {timeout:g}s")
+        detail = _tool_diagnostics(completed)
+        message = f"{tool_label} timed out after {timeout:g}s"
+        if detail:
+            message += f": {detail}"
+        _fail(message)
     if cancel_event is not None and cancel_event.is_set():
         raise XcresultCancelled(f"{tool_label} was cancelled")
     if completed.returncode != 0:
-        detail = (completed.stderr or completed.stdout or "").strip()
+        detail = _tool_diagnostics(completed)
         message = (
             f"{tool_label} exited with status {completed.returncode}"
         )

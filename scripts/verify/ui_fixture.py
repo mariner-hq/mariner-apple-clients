@@ -2990,17 +2990,20 @@ def simctl(*args, timeout=None, cancel_event=None, process_registry=None,
             output_stream=io.StringIO(),
             cancel_event=cancel_event,
             process_registry=process_registry,
+            separate_stderr=True,
         )
         if result.cancelled or (
             cancel_event is not None and cancel_event.is_set()
         ):
             raise RunCancelled("UI run cancelled during simctl " + label)
         if result.timed_out:
-            raise RuntimeError(
-                f"simctl {label} timed out after {command_timeout:g}s"
-            )
+            detail = _command_diagnostics(result)
+            message = f"simctl {label} timed out after {command_timeout:g}s"
+            if detail:
+                message += f": {detail}"
+            raise RuntimeError(message)
         if result.returncode != 0:
-            detail = (result.output or "").strip()
+            detail = _command_diagnostics(result)
             message = f"simctl {label} exited with status {result.returncode}"
             if detail:
                 message += f": {detail}"
@@ -3070,13 +3073,25 @@ class Selection:
 
 class CommandResult:
     def __init__(self, returncode, output, timed_out, elapsed, problem=None,
-                 cancelled=False):
+                 cancelled=False, stderr=""):
         self.returncode = returncode
         self.output = output
+        self.stderr = stderr
         self.timed_out = timed_out
         self.elapsed = elapsed
         self.problem = problem
         self.cancelled = cancelled
+
+
+def _command_diagnostics(result):
+    stdout = (getattr(result, "output", "") or "").strip()
+    stderr = (getattr(result, "stderr", "") or "").strip()
+    parts = []
+    if stderr:
+        parts.append(stderr)
+    if stdout and stdout != stderr:
+        parts.append(stdout)
+    return "; ".join(parts)
 
 
 class ActiveChildren:
@@ -3380,7 +3395,8 @@ def terminate_owned_process_group(process, grace):
 
 def run_bounded_command(command, *, env, label, timeout, progress_interval,
                         terminate_grace=TERMINATE_GRACE_SECONDS, output_stream=None,
-                        cancel_event=None, process_registry=None):
+                        cancel_event=None, process_registry=None,
+                        separate_stderr=False):
     if output_stream is None:
         output_stream = sys.stdout
 
@@ -3391,7 +3407,7 @@ def run_bounded_command(command, *, env, label, timeout, progress_interval,
         command,
         env=env,
         stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
+        stderr=subprocess.PIPE if separate_stderr else subprocess.STDOUT,
         text=True,
         bufsize=1,
         start_new_session=True,
@@ -3404,11 +3420,42 @@ def run_bounded_command(command, *, env, label, timeout, progress_interval,
         try:
             for line in process.stdout:
                 lines.put(line)
+        except (OSError, ValueError):
+            pass
         finally:
             lines.put(None)
 
     reader = threading.Thread(target=read_output, daemon=True)
     reader.start()
+    stderr_parts = []
+    stderr_reader = None
+    if separate_stderr:
+        def read_stderr():
+            try:
+                while True:
+                    chunk = process.stderr.read(4096)
+                    if not chunk:
+                        return
+                    stderr_parts.append(chunk)
+            except (OSError, ValueError):
+                return
+
+        stderr_reader = threading.Thread(target=read_stderr, daemon=True)
+        stderr_reader.start()
+
+    def join_stderr(timeout=1.0):
+        if stderr_reader is not None:
+            stderr_reader.join(timeout=timeout)
+
+    def close_streams():
+        for stream in (process.stdout, process.stderr):
+            if stream is None:
+                continue
+            try:
+                stream.close()
+            except (OSError, ValueError):
+                pass
+
     try:
         started = time.monotonic()
         deadline = started + timeout
@@ -3459,6 +3506,7 @@ def run_bounded_command(command, *, env, label, timeout, progress_interval,
                 process.wait(timeout=1.0)
             except subprocess.TimeoutExpired:
                 pass
+            join_stderr()
         if timed_out or cancelled:
             try:
                 terminate_owned_process_group(process, terminate_grace)
@@ -3478,30 +3526,29 @@ def run_bounded_command(command, *, env, label, timeout, progress_interval,
                     break
                 parts.append(item)
                 emit(item)
-            try:
-                process.stdout.close()
-            except (OSError, ValueError):
-                pass
+            join_stderr()
+            close_streams()
             elapsed = time.monotonic() - started
+            stderr_text = "".join(stderr_parts)
             if cancelled:
                 problem = f"{label} was cancelled"
                 emit(f"ERROR: {problem}; terminated owned process group\n")
                 return CommandResult(
                     process.returncode, "".join(parts), False, elapsed, problem,
-                    cancelled=True,
+                    cancelled=True, stderr=stderr_text,
                 )
             problem = f"{label} timed out after {timeout:g}s"
             emit(f"ERROR: {problem}; terminated owned process group\n")
             return CommandResult(
                 process.returncode, "".join(parts), True, elapsed, problem,
-                cancelled=False,
+                cancelled=False, stderr=stderr_text,
             )
-        try:
-            process.stdout.close()
-        except (OSError, ValueError):
-            pass
+        close_streams()
         elapsed = time.monotonic() - started
-        return CommandResult(process.returncode, "".join(parts), False, elapsed, None)
+        return CommandResult(
+            process.returncode, "".join(parts), False, elapsed, None,
+            stderr="".join(stderr_parts),
+        )
     finally:
         cleanup_error = None
         try:
@@ -3509,10 +3556,12 @@ def run_bounded_command(command, *, env, label, timeout, progress_interval,
                 terminate_owned_process_group(process, terminate_grace)
         except BaseException as error:
             cleanup_error = error
-        try:
-            process.stdout.close()
-        except (OSError, ValueError):
-            pass
+        join_stderr()
+        close_streams()
+        if reader.is_alive():
+            reader.join(timeout=1.0)
+        if stderr_reader is not None and stderr_reader.is_alive():
+            stderr_reader.join(timeout=1.0)
         group_gone = False
         if cleanup_error is None:
             try:
@@ -3625,6 +3674,7 @@ def parse_simctl_listapps(output, *, timeout=DEFAULT_SIMCTL_TIMEOUT,
                 output_stream=io.StringIO(),
                 cancel_event=cancel_event,
                 process_registry=process_registry,
+                separate_stderr=True,
             )
         finally:
             try:
@@ -3638,11 +3688,13 @@ def parse_simctl_listapps(output, *, timeout=DEFAULT_SIMCTL_TIMEOUT,
                 "UI run cancelled during simctl listapps parsing"
             )
         if result.timed_out:
-            raise RuntimeError(
-                f"simctl listapps plutil timed out after {timeout:g}s"
-            )
+            detail = _command_diagnostics(result)
+            message = f"simctl listapps plutil timed out after {timeout:g}s"
+            if detail:
+                message += f": {detail}"
+            raise RuntimeError(message)
         if result.returncode != 0:
-            detail = (result.output or "").strip()
+            detail = _command_diagnostics(result)
             raise RuntimeError(
                 "could not parse simctl listapps output"
                 + (f": {detail}" if detail else "")
@@ -3650,9 +3702,13 @@ def parse_simctl_listapps(output, *, timeout=DEFAULT_SIMCTL_TIMEOUT,
         try:
             payload = json.loads(result.output or "")
         except (TypeError, ValueError) as error:
-            raise RuntimeError(
+            detail = _command_diagnostics(result)
+            message = (
                 f"simctl listapps conversion returned invalid JSON: {error}"
-            ) from error
+            )
+            if detail:
+                message += f": {detail}"
+            raise RuntimeError(message) from error
     if not isinstance(payload, dict):
         raise RuntimeError("simctl listapps output must be a structured object")
     for bundle_id, info in payload.items():
@@ -3690,6 +3746,30 @@ def delete_owned_simulator_report(udid, owned_udid, *, timeout=None,
         command_budget = max(0.05, available - reserve)
         return command_budget, grace_budget
 
+    def reconcile_owned_presence(stage):
+        remaining = operation_deadline - time.monotonic()
+        if remaining <= 0:
+            return False, None, "cleanup deadline exceeded before " + stage
+        verify_timeout, verify_grace = bounded_timeout_budget(
+            remaining, terminate_grace
+        )
+        try:
+            output_text = simctl(
+                "list", "devices", "-j",
+                timeout=max(0.05, verify_timeout),
+                cancel_event=cancel_event,
+                process_registry=process_registry,
+                terminate_grace=verify_grace,
+                force_owned=True,
+            )
+            devices = parse_simctl_devices(output_text)
+        except RunCancelled:
+            raise
+        except Exception as error:
+            return False, None, str(error)
+        present = any(device.get("udid") == udid for device in devices)
+        return True, present, None
+
     delete_timeout, delete_grace = bounded_timeout_budget(
         limit, terminate_grace
     )
@@ -3704,6 +3784,7 @@ def delete_owned_simulator_report(udid, owned_udid, *, timeout=None,
             output_stream=io.StringIO(),
             cancel_event=cancel_event,
             process_registry=process_registry,
+            separate_stderr=True,
         )
     except RunCancelled:
         raise
@@ -3724,45 +3805,43 @@ def delete_owned_simulator_report(udid, owned_udid, *, timeout=None,
     ):
         raise RunCancelled("UI run cancelled during simulator retirement")
     if result.timed_out:
-        return {
-            "udid": udid,
-            "deleted": False,
-            "error": f"simctl delete timed out after {limit:g}s",
-        }
-    if result.returncode != 0:
-        detail = (result.output or "").strip()
-        message = f"simctl delete exited with status {result.returncode}"
+        detail = _command_diagnostics(result)
+        message = f"simctl delete timed out after {limit:g}s"
         if detail:
             message += f": {detail}"
         return {"udid": udid, "deleted": False, "error": message}
-    verify_timeout = operation_deadline - time.monotonic()
-    if verify_timeout <= 0:
-        return {
-            "udid": udid,
-            "deleted": False,
-            "error": "cleanup deadline exceeded before deletion verification",
-        }
-    verify_timeout, verify_grace = bounded_timeout_budget(
-        verify_timeout, terminate_grace
-    )
-    try:
-        output_text = simctl(
-            "list", "devices", "-j",
-            timeout=max(0.05, verify_timeout),
-            cancel_event=cancel_event,
-            process_registry=process_registry,
-            terminate_grace=verify_grace,
-            force_owned=True,
+    if result.returncode != 0:
+        detail = _command_diagnostics(result)
+        message = f"simctl delete exited with status {result.returncode}"
+        if detail:
+            message += f": {detail}"
+        reconciled, present, reconcile_error = reconcile_owned_presence(
+            "reconciling owned simulator absence after failed delete"
         )
-        devices = parse_simctl_devices(output_text)
-        present = any(device.get("udid") == udid for device in devices)
-    except RunCancelled:
-        raise
-    except Exception as error:
+        if not reconciled:
+            return {
+                "udid": udid,
+                "deleted": False,
+                "error": (
+                    f"{message}; could not reconcile absent simulator: "
+                    f"{reconcile_error}"
+                ),
+            }
+        if not present:
+            return {"udid": udid, "deleted": True, "error": None}
         return {
             "udid": udid,
             "deleted": False,
-            "error": f"could not verify simulator deletion: {error}",
+            "error": f"{message}; simulator still listed after failed delete",
+        }
+    reconciled, present, reconcile_error = reconcile_owned_presence(
+        "verifying simulator deletion"
+    )
+    if not reconciled:
+        return {
+            "udid": udid,
+            "deleted": False,
+            "error": f"could not verify simulator deletion: {reconcile_error}",
         }
     if present:
         return {
@@ -5239,6 +5318,10 @@ def _run_body(cancel_event, stop_event, signal_received):
                     if status == "timed_out":
                         if stop_event.is_set():
                             lane["cancelled"] = True
+                            lane["failures"].append(
+                                f"{journey}: UI run cancelled before "
+                                "timed-out simulator retirement"
+                            )
                             break
                         old_udid = lane["udid"]
                         retirement_timeout = min(
@@ -5256,6 +5339,10 @@ def _run_body(cancel_event, stop_event, signal_received):
                             )
                         except RunCancelled:
                             lane["cancelled"] = True
+                            lane["failures"].append(
+                                f"{journey}: timed-out simulator "
+                                "retirement was cancelled"
+                            )
                             break
                         if not retirement["deleted"]:
                             lane["failures"].append(
@@ -5663,6 +5750,7 @@ def _run_body(cancel_event, stop_event, signal_received):
                 output_stream=io.StringIO(),
                 cancel_event=stop_event,
                 process_registry=active_children,
+                separate_stderr=True,
             )
         except Exception as error:
             if stop_event.is_set() or signal_received:
@@ -5675,14 +5763,16 @@ def _run_body(cancel_event, stop_event, signal_received):
             return completed
         if result.cancelled or stop_event.is_set() or signal_received:
             raise ui_evidence.XcresultCancelled(f"{label} was cancelled")
+        stderr_text = getattr(result, "stderr", "") or ""
         if result.timed_out:
+            detail = _command_diagnostics(result)
             completed = subprocess.CompletedProcess(
-                command, 124, "", f"{label} timed out after {timeout:g}s"
+                command, 124, "", detail
             )
             completed.timed_out = True
             return completed
         return subprocess.CompletedProcess(
-            command, result.returncode, result.output or "", ""
+            command, result.returncode, result.output or "", stderr_text
         )
 
     def active_child_entries():
@@ -6037,13 +6127,30 @@ def _run_body(cancel_event, stop_event, signal_received):
             revoke_successful_publication(
                 "cancelled", "UI run cancelled before return"
             )
-        elif record_post_cleanup_children("publication"):
-            runtime_failures.append(
-                "UI cleanup failed after evidence publication"
+        else:
+            post_children_found = record_post_cleanup_children(
+                "publication"
             )
+            if stop_event.is_set() or signal_received:
+                cancellation_detected = True
+                revoke_successful_publication(
+                    "cancelled",
+                    "UI run cancelled during final publication check",
+                )
+            elif post_children_found:
+                runtime_failures.append(
+                    "UI cleanup failed after evidence publication"
+                )
+                revoke_successful_publication(
+                    "failed",
+                    "owned tool process remained after evidence publication",
+                )
+        if published_successfully and (
+            stop_event.is_set() or signal_received
+        ):
+            cancellation_detected = True
             revoke_successful_publication(
-                "failed",
-                "owned tool process remained after evidence publication",
+                "cancelled", "UI run cancelled during final publication check"
             )
         if published_successfully:
             if post_publication_errors:
