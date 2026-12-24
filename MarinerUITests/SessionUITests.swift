@@ -2414,11 +2414,15 @@ final class SessionUITests: XCTestCase {
         let button = app.buttons[label]
         let clock = ContinuousClock()
         let deadline = clock.now + .seconds(timeout)
+        var interval = pollInterval
         while true {
-            if sheetButton.isHittable { return sheetButton }
-            if button.isHittable { return button }
+            // Checking existence first avoids XCUITest's multi-second find
+            // retries when the sheet candidate is absent on an alert/popover.
+            if sheetButton.exists, sheetButton.isHittable { return sheetButton }
+            if button.exists, button.isHittable { return button }
             if clock.now >= deadline { return nil }
-            pumpRunLoop()
+            pumpRunLoop(interval)
+            interval = min(interval * 1.5, 0.25)
         }
     }
 
@@ -2458,17 +2462,21 @@ final class SessionUITests: XCTestCase {
         }
         let clock = ContinuousClock()
         let deadline = clock.now + .seconds(4)
+        var interval = pollInterval
         while clock.now < deadline {
-            if sheetButton.isHittable {
+            // Absent sheet/button candidates are common on popovers; resolve
+            // existence first so isHittable does not pay XCUITest find retries.
+            if sheetButton.exists, sheetButton.isHittable {
                 sheetButton.tap()
                 return
             }
-            if button.isHittable {
+            if button.exists, button.isHittable {
                 button.tap()
                 return
             }
             if dismissViaRegion() { return }
-            pumpRunLoop()
+            pumpRunLoop(interval)
+            interval = min(interval * 1.5, 0.25)
         }
         if dismissViaRegion() { return }
         XCTFail("Missing confirmation cancellation: \(label)", file: file, line: line)
