@@ -363,7 +363,12 @@ not exercise a real server's transcode, redirects or physical-device routing.
 
 Run `bash scripts/verify/ui-test.sh` on a Mac with an installed iOS simulator
 runtime. CI runs it for each partition in `scripts/ci/ui_partitions.json`;
-the final `verify` job validates the complete union. Use the script
+the final `verify` job validates the complete union. Fresh runners have no
+local timing history. The partition membership balances measured XCTest time
+across two lanes per job, with shorter journeys first to absorb cold launches.
+When changing the roster, compare the planned lane loads against a full run
+and recheck that the longest journeys do not start on cold simulators.
+Use the script
 rather than launching the `MarinerUITests` scheme directly: the runner checks
 its simulator ID and fixture port before launching Mariner. The Python standard
 library harness creates a fresh iPhone with private Keychain and defaults

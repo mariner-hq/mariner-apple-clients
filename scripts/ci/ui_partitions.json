@@ -4,46 +4,46 @@
     {
       "id": "ui-01",
       "journeys": [
-        "testDownloadsManagerMetadataAndActions",
         "testErrorRecovery",
-        "testPersonDetailCreditsToolbarAndFilteredEmpty",
-        "testRestoreExpiryAllowsAnotherAccount",
-        "testThemeEngineDisabledAndLightOverride",
-        "testViewerSession"
+        "testDownloadOptionsRecommendationAndErrors",
+        "testSignInRotationPreservesInputAndKeyboard",
+        "testPreferencesRegistryRollbackAndReset",
+        "testAccessibilityLightRTLCapturesAndAudits",
+        "testSmartPlaylistEditorAndDetail"
       ]
     },
     {
       "id": "ui-02",
       "journeys": [
         "testActivityPaginationFailureAndRetry",
-        "testCollectionsOverviewCRUDAndPicker",
-        "testDevicesRenameMergeAndRevoke",
-        "testFavoritesGenresAndPeopleDirectory",
-        "testPlaybackSettingsChaptersSpeedAndQuality",
-        "testSearchFailureAndRetry"
+        "testAdaptivePlaybackAndRotation",
+        "testPartyLobbyJoinLivePresenceAndEndedStates",
+        "testRestoreExpiryAllowsAnotherAccount",
+        "testThemeEngineDisabledAndLightOverride",
+        "testViewerSession"
       ]
     },
     {
       "id": "ui-03",
       "journeys": [
-        "testAccessibilityLightRTLCapturesAndAudits",
-        "testDownloadOptionsRecommendationAndErrors",
-        "testLibraryCoverOpensImmediatelyUnderSlowResponse",
-        "testPartyLobbyJoinLivePresenceAndEndedStates",
-        "testPopulatedRotationPreservesNavigation",
-        "testSignInRotationPreservesInputAndKeyboard"
+        "testAccountPinRejectionAndUnlock",
+        "testSearchFailureAndRetry",
+        "testPersonDetailCreditsToolbarAndFilteredEmpty",
+        "testPasswordChangeRejectionRetainsSession",
+        "testDownloadsManagerMetadataAndActions",
+        "testCollectionsOverviewCRUDAndPicker"
       ]
     },
     {
       "id": "ui-04",
       "journeys": [
-        "testAccountPinRejectionAndUnlock",
+        "testPopulatedRotationPreservesNavigation",
+        "testFavoritesGenresAndPeopleDirectory",
         "testAccountProfileAvatarAndStats",
-        "testAdaptivePlaybackAndRotation",
-        "testDirectPlaybackAndRotation",
-        "testPasswordChangeRejectionRetainsSession",
-        "testPreferencesRegistryRollbackAndReset",
-        "testSmartPlaylistEditorAndDetail"
+        "testDevicesRenameMergeAndRevoke",
+        "testLibraryCoverOpensImmediatelyUnderSlowResponse",
+        "testPlaybackSettingsChaptersSpeedAndQuality",
+        "testDirectPlaybackAndRotation"
       ]
     }
   ]
