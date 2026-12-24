@@ -924,6 +924,187 @@ struct StoreReentryTests {
         #expect(pageStore.waitingLoadCount == 0)
     }
 
+    @Test("PersonDetailStore loadPageIfNeeded supersedes in-flight metadata for a changed person and keeps credits paired")
+    func personDetailChangedIdSupersedes() async {
+        let p1Barrier = ResponseBarrier()
+        let log = RequestLog()
+        let stub = StubSession { request in
+            log.append(request)
+            let path = request.url?.path ?? ""
+            if path == "/api/v1/people/p1" {
+                return p1Barrier.hold(.init(json: srPerson("p1", name: "Ada")))
+            }
+            if path == "/api/v1/people/p2" {
+                return .init(json: srPerson("p2", name: "Grace"))
+            }
+            if path == "/api/v1/browse" {
+                let scope = srBody(request)["scope"] as? [String: Any]
+                let id = scope?["id"] as? String ?? ""
+                return .init(json: srEntryPage(["credit-\(id)"], total: 1, limit: 1))
+            }
+            return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+        }
+        defer {
+            p1Barrier.release()
+            stub.invalidate()
+        }
+        let store = PersonDetailStore(creditPageSize: 1)
+        let mariner = client(stub)
+        let p1Task = Task { await store.loadIfNeeded(personId: "p1", client: mariner) }
+        await p1Barrier.waitForRequest()
+
+        await store.loadPageIfNeeded(personId: "p2", client: mariner)
+        #expect(log.requests.contains { $0.url?.path == "/api/v1/people/p2" })
+        #expect(store.person?.name == "Grace")
+        #expect(store.credits.map(\.id) == ["credit-p2"])
+
+        p1Barrier.release()
+        await p1Task.value
+        #expect(store.person?.name == "Grace")
+        #expect(store.credits.map(\.id) == ["credit-p2"])
+        #expect(store.errorMessage == nil && !store.authExpired && !store.isLoading)
+    }
+
+    @Test("PersonDetailStore fences stale metadata and credits in both response orders")
+    func personDetailStaleOrderingsAreFenced() async {
+        let p1MetaBarrier = ResponseBarrier()
+        let p1CreditsBarrier = ResponseBarrier()
+        let p2MetaBarrier = ResponseBarrier()
+        let p2CreditsBarrier = ResponseBarrier()
+        let log = RequestLog()
+        let stub = StubSession { request in
+            log.append(request)
+            let path = request.url?.path ?? ""
+            if path == "/api/v1/people/p1" {
+                return p1MetaBarrier.hold(.init(json: srPerson("p1", name: "Ada")))
+            }
+            if path == "/api/v1/people/p2" {
+                return p2MetaBarrier.hold(.init(json: srPerson("p2", name: "Grace")))
+            }
+            let scope = srBody(request)["scope"] as? [String: Any]
+            let id = scope?["id"] as? String ?? ""
+            let response = srEntryPage(["credit-\(id)"], total: 1, limit: 1)
+            if id == "p1" {
+                return p1CreditsBarrier.hold(.init(json: response))
+            }
+            return p2CreditsBarrier.hold(.init(json: response))
+        }
+        defer {
+            p1MetaBarrier.release()
+            p1CreditsBarrier.release()
+            p2MetaBarrier.release()
+            p2CreditsBarrier.release()
+            stub.invalidate()
+        }
+        let store = PersonDetailStore(creditPageSize: 1)
+        let mariner = client(stub)
+        let p1Task = Task { await store.loadPageIfNeeded(personId: "p1", client: mariner) }
+        await p1MetaBarrier.waitForRequest()
+        await p1CreditsBarrier.waitForRequest()
+
+        let p2Task = Task { await store.loadPageIfNeeded(personId: "p2", client: mariner) }
+        await p2MetaBarrier.waitForRequest()
+        await p2CreditsBarrier.waitForRequest()
+
+        // Stale p1 metadata resolves first; it cannot publish or expire p2.
+        p1MetaBarrier.release()
+        await Task.yield()
+        #expect(store.person == nil && store.credits.isEmpty && store.isLoading)
+        #expect(store.errorMessage == nil && !store.authExpired)
+
+        p2MetaBarrier.release()
+        p2CreditsBarrier.release()
+        await p2Task.value
+        #expect(store.person?.name == "Grace")
+        #expect(store.credits.map(\.id) == ["credit-p2"])
+        #expect(store.errorMessage == nil && !store.authExpired)
+
+        // Stale p1 credits resolve after p2 has already published.
+        p1CreditsBarrier.release()
+        await p1Task.value
+        #expect(store.person?.name == "Grace")
+        #expect(store.credits.map(\.id) == ["credit-p2"])
+        #expect(store.errorMessage == nil && !store.authExpired && !store.isLoading)
+        #expect(log.requests.filter { $0.url?.path == "/api/v1/people/p2" }.count == 1)
+    }
+
+    @Test("PersonDetailStore loadPageIfNeeded does not fetch credits after metadata auth expiry")
+    func personDetailMetadataExpiryBlocksCredits() async {
+        let log = RequestLog()
+        let stub = StubSession { request in
+            log.append(request)
+            let path = request.url?.path ?? ""
+            if path == "/api/v1/people/p1" {
+                return .init(status: 401, json: #"{"code":"unauthorized","message":"expired"}"#)
+            }
+            return .init(json: srEntryPage(["m1"], total: 1, limit: 1))
+        }
+        defer { stub.invalidate() }
+        let mariner = client(stub)
+        let store = PersonDetailStore(creditPageSize: 1)
+
+        await store.loadIfNeeded(personId: "p1", client: mariner)
+        #expect(log.requests.count == 1)
+        #expect(store.authExpired)
+        await store.loadPageIfNeeded(personId: "p1", client: mariner)
+        #expect(log.requests.count == 1)
+        #expect(store.person == nil && !store.creditsHasLoaded)
+
+        stub.setHandler { request in
+            log.append(request)
+            if request.url?.path == "/api/v1/people/p1" {
+                return .init(json: srPerson("p1", name: "Ada"))
+            }
+            return .init(json: srEntryPage(["m1"], total: 1, limit: 1))
+        }
+        await store.load(personId: "p1", client: mariner)
+        #expect(store.person?.name == "Ada" && !store.authExpired)
+        await store.loadPageIfNeeded(personId: "p1", client: mariner)
+        #expect(store.credits.map(\.id) == ["m1"] && store.creditsHasLoaded)
+        #expect(!store.authExpired && !store.creditsAuthExpired)
+    }
+
+    @Test("PersonDetailStore loadPageIfNeeded does not fetch metadata after credits auth expiry")
+    func personDetailCreditsExpiryBlocksMetadata() async {
+        let log = RequestLog()
+        let stub = StubSession { request in
+            log.append(request)
+            let path = request.url?.path ?? ""
+            if path == "/api/v1/people/p2" {
+                return .init(status: 422, json: #"{"code":"invalid","message":"rejected"}"#)
+            }
+            return .init(status: 401, json: #"{"code":"unauthorized","message":"expired"}"#)
+        }
+        defer { stub.invalidate() }
+        let mariner = client(stub)
+        let store = PersonDetailStore(creditPageSize: 1)
+
+        await store.loadPageIfNeeded(personId: "p2", client: mariner)
+        #expect(log.requests.count == 2)
+        #expect(store.person == nil && store.errorMessage == AppLanguage.strings.errors.requestRejected)
+        #expect(store.creditsAuthExpired && !store.creditsHasLoaded)
+        let beforeReentry = log.requests.count
+
+        stub.setHandler { request in
+            log.append(request)
+            if request.url?.path == "/api/v1/people/p2" {
+                return .init(json: srPerson("p2", name: "Grace"))
+            }
+            return .init(json: srEntryPage([], total: 0, limit: 1))
+        }
+        await store.loadPageIfNeeded(personId: "p2", client: mariner)
+        #expect(log.requests.count == beforeReentry)
+        #expect(store.person == nil && store.creditsAuthExpired)
+
+        await store.loadCredits(personId: "p2", client: mariner)
+        #expect(!store.creditsAuthExpired && store.creditsHasLoaded)
+        let afterCreditsRecovery = log.requests.count
+        await store.loadPageIfNeeded(personId: "p2", client: mariner)
+        #expect(log.requests.count == afterCreditsRecovery + 1)
+        #expect(store.person?.name == "Grace" && store.errorMessage == nil)
+        #expect(!store.authExpired && !store.creditsAuthExpired)
+    }
+
     @Test("SeasonDetailStore loadIfNeeded reuses pages and empty seasons, reloads explicitly and retries failed or cancelled episode pages")
     func seasonDetailReentry() async {
         let log = RequestLog()

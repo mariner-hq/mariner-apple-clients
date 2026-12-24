@@ -187,6 +187,35 @@ struct LocaleTests {
         }
     }
 
+    @Test("pagination stalled copy is neutral for no-growth and cancelled batches in every locale")
+    func paginationStalledNeutralLocalized() {
+        let expected: [AppLocale: String] = [
+            .en: "Loading more paused after repeated batches added nothing new or were interrupted.",
+            .fr: "Le chargement s’est arrêté après plusieurs lots sans nouveaux résultats ou interrompus.",
+            .de: "Das weitere Laden wurde nach mehreren Seiten ohne neue Ergebnisse oder mit Unterbrechungen pausiert.",
+            .ar: "توقف تحميل المزيد بعد دفعات متكررة لم تُضِف نتائج جديدة أو انقطعت.",
+            .es: "La carga se pausó tras varios lotes sin resultados nuevos o interrumpidos.",
+            .pt: "O carregamento foi pausado após vários lotes sem novos resultados ou interrompidos.",
+        ]
+        let stalePhrases = [
+            "last two",
+            "les deux derniers",
+            "letzten beiden",
+            "dos últimas",
+            "duas últimas",
+            "الدفعتان الأخيرتان",
+        ]
+        for locale in AppLocale.allCases {
+            let copy = AppStrings.forLocale(locale).common.paginationStalled
+            #expect(copy == expected[locale], "\(locale.rawValue)")
+            #expect(!copy.isEmpty, "\(locale.rawValue)")
+            let lowercased = copy.lowercased()
+            for phrase in stalePhrases {
+                #expect(!lowercased.contains(phrase), "\(locale.rawValue): \(phrase)")
+            }
+        }
+    }
+
     @Test("parses the locale boot script and rejects malformed scripts")
     func bootScript() throws {
         let script = #"window.__MARINER_LOCALE__={"serverDefault":"de","acceptLanguage":"fr-CA,fr;q=0.9","profileLanguage":"es"};"#

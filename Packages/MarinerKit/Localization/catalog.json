@@ -40,7 +40,7 @@
               ],
               [
                 "paginationStalled",
-                "The last two batches added no new results."
+                "Loading more paused after repeated batches added nothing new or were interrupted."
               ],
               [
                 "tryAgain",
@@ -4507,7 +4507,7 @@
               ],
               [
                 "paginationStalled",
-                "Les deux derniers lots n’ont ajouté aucun nouveau résultat."
+                "Le chargement s’est arrêté après plusieurs lots sans nouveaux résultats ou interrompus."
               ],
               [
                 "tryAgain",
@@ -8974,7 +8974,7 @@
               ],
               [
                 "paginationStalled",
-                "Die letzten beiden Seiten enthielten keine neuen Ergebnisse."
+                "Das weitere Laden wurde nach mehreren Seiten ohne neue Ergebnisse oder mit Unterbrechungen pausiert."
               ],
               [
                 "tryAgain",
@@ -13441,7 +13441,7 @@
               ],
               [
                 "paginationStalled",
-                "لم تُضِف الدفعتان الأخيرتان أي نتائج جديدة."
+                "توقف تحميل المزيد بعد دفعات متكررة لم تُضِف نتائج جديدة أو انقطعت."
               ],
               [
                 "tryAgain",
@@ -17908,7 +17908,7 @@
               ],
               [
                 "paginationStalled",
-                "Las dos últimas páginas no añadieron resultados nuevos."
+                "La carga se pausó tras varios lotes sin resultados nuevos o interrumpidos."
               ],
               [
                 "tryAgain",
@@ -22375,7 +22375,7 @@
               ],
               [
                 "paginationStalled",
-                "As duas últimas páginas não adicionaram novos resultados."
+                "O carregamento foi pausado após vários lotes sem novos resultados ou interrompidos."
               ],
               [
                 "tryAgain",

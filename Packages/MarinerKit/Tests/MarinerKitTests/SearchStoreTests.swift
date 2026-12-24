@@ -605,4 +605,78 @@ struct SearchStoreTests {
         #expect(log.requests.count == count)
         #expect(store.results?.items.map(\.id) == ["s1"])
     }
+
+    @Test("current 401 stops reentry, search and loadMore until clear recovers")
+    func authExpiredStopsRepeatedSearch() async {
+        let log = RequestLog()
+        let stub = StubSession { request in
+            log.append(request)
+            return .init(status: 401, json: #"{"code":"unauthorized","message":"expired"}"#)
+        }
+        defer { stub.invalidate() }
+        let mariner = client(stub)
+        let store = SearchStore()
+
+        await store.search(query: "film", scope: .all, client: mariner)
+        #expect(log.requests.count == 1)
+        #expect(store.authExpired)
+        #expect(store.errorMessage == MarinerError.unauthorized.localizedDescription)
+        #expect(store.isSettled(query: "film", scope: .all))
+        #expect(!store.isSettled(query: "film", scope: .movie))
+
+        await store.search(query: "film", scope: .all, client: mariner)
+        #expect(log.requests.count == 1)
+        await store.search(query: "other", scope: .all, client: mariner)
+        #expect(log.requests.count == 1)
+        await store.loadMore(scope: .all, client: mariner)
+        #expect(log.requests.count == 1)
+
+        store.clear()
+        stub.setHandler { request in
+            log.append(request)
+            return .init(json: searchPage(items: [searchMovie("m1")], total: 1))
+        }
+        await store.search(query: "film", scope: .all, client: mariner)
+        #expect(log.requests.count == 2)
+        #expect(!store.authExpired && store.errorMessage == nil)
+        #expect(store.results?.items.map(\.id) == ["m1"])
+    }
+
+    @Test("current page 401 stops repeated paging and search until clear recovers")
+    func authExpiredAfterPageStopsLoadMore() async {
+        let log = RequestLog()
+        let stub = StubSession { request in
+            log.append(request)
+            if searchQueryItem("offset", request) == "1" {
+                return .init(status: 401, json: #"{"code":"unauthorized","message":"expired"}"#)
+            }
+            return .init(json: searchPage(items: [searchMovie("m1")], total: 2))
+        }
+        defer { stub.invalidate() }
+        let mariner = client(stub)
+        let store = SearchStore()
+
+        await store.search(query: "film", scope: .all, client: mariner)
+        #expect(store.results?.items.map(\.id) == ["m1"] && store.hasMore)
+        await store.loadMore(scope: .all, client: mariner)
+        #expect(log.requests.count == 2)
+        #expect(store.authExpired && store.results?.items.map(\.id) == ["m1"])
+        #expect(store.pageFooter == .hidden)
+
+        await store.loadMore(scope: .all, client: mariner)
+        #expect(log.requests.count == 2)
+        await store.search(query: "film", scope: .all, client: mariner)
+        #expect(log.requests.count == 2)
+        await store.loadMore(type: nil, client: mariner)
+        #expect(log.requests.count == 2)
+
+        store.clear()
+        stub.setHandler { request in
+            log.append(request)
+            return .init(json: searchPage(items: [searchMovie("m1")], total: 1))
+        }
+        await store.search(query: "film", scope: .all, client: mariner)
+        #expect(log.requests.count == 3)
+        #expect(!store.authExpired && store.results?.items.map(\.id) == ["m1"])
+    }
 }

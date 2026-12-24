@@ -11,7 +11,7 @@ extension AppStrings {
         loading: "جارٍ التحميل...",
         loadMore: "تحميل المزيد",
         loadingMore: "جارٍ التحميل...",
-        paginationStalled: "لم تُضِف الدفعتان الأخيرتان أي نتائج جديدة.",
+        paginationStalled: "توقف تحميل المزيد بعد دفعات متكررة لم تُضِف نتائج جديدة أو انقطعت.",
         tryAgain: "حاول مجدداً",
         retrySave: "إعادة محاولة الحفظ",
         dismiss: "تجاهل",

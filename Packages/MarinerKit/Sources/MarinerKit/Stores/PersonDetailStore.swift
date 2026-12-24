@@ -40,9 +40,11 @@ public final class PersonDetailStore {
     public var hasCreditFilters: Bool { !creditFilter.isEmpty }
 
     /// Loads the person record only when this store has no successful result
-    /// for the same person. Overlapping entries share the active request;
-    /// failures retry on the next entry while authentication expiry does not.
-    /// Explicit `load` remains a replacement reload.
+    /// for the same person. Overlapping entries for the same person share the
+    /// active request; a changed person supersedes the in-flight request and
+    /// fences its stale outcome. Failures retry on the next entry while
+    /// authentication expiry does not. Explicit `load` remains a replacement
+    /// reload.
     public func loadIfNeeded(personId: String, client: MarinerClient) async {
         guard !Task.isCancelled, !authExpired else { return }
         if activePersonId == personId, person != nil { return }
@@ -54,18 +56,22 @@ public final class PersonDetailStore {
             if person != nil { return }
             if errorMessage != nil, !isLoading { return }
         }
-        guard !Task.isCancelled, !isLoading, !authExpired,
-              generation == identityGeneration else { return }
+        guard !Task.isCancelled, !authExpired, generation == identityGeneration else { return }
         if activePersonId == personId, person != nil { return }
         await load(personId: personId, client: client)
     }
 
     /// Loads the person record and the first credits page independently,
     /// reusing whichever portion already succeeded for this person and
-    /// retrying only the failed or cancelled portion.
+    /// retrying only the failed or cancelled portion. Auth expiry in either
+    /// half blocks starting the other half; explicit reloads remain the way to
+    /// recover an expired half.
     public func loadPageIfNeeded(personId: String, client: MarinerClient) async {
+        guard !Task.isCancelled, !authExpired else { return }
+        let credits = creditsStore(for: personId)
+        guard !credits.authExpired else { return }
         async let personTask: Void = loadIfNeeded(personId: personId, client: client)
-        async let creditsTask: Void = creditsStore(for: personId).loadIfNeeded(client: client)
+        async let creditsTask: Void = credits.loadIfNeeded(client: client)
         _ = await (personTask, creditsTask)
     }
 

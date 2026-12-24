@@ -950,7 +950,88 @@ struct DetailStateStoreTests {
         #expect(store.episodesError == nil)
     }
 
-    @Test("SeasonDetailStore reverts a cancelled first episode fetch to idle and reloads")
+    @Test("SeasonDetailStore retains successful metadata when the first episodes fetch is cancelled")
+    func seasonRetainsMetadataAfterCancelledFirstEpisodes() async {
+        let log = RequestLog()
+        let barrier = ResponseBarrier()
+        let stub = StubSession { request in
+            log.append(request)
+            let path = request.url?.path ?? ""
+            if path == "/api/v1/seasons/sea1" {
+                return .init(json: seasonDetailJSON("sea1", name: "Season One"))
+            }
+            let itemRequests = log.requests.filter { $0.url?.path.hasSuffix("/items") == true }.count
+            if itemRequests == 1 {
+                return barrier.hold(.init(json: episodesJSON(["e1"], total: 1)))
+            }
+            return .init(json: episodesJSON(["e1", "e2"], total: 2))
+        }
+        defer {
+            barrier.release()
+            stub.invalidate()
+        }
+        let store = SeasonDetailStore()
+        let mariner = client(stub)
+        let loadTask = Task { await store.load(seasonId: "sea1", client: mariner) }
+        await barrier.waitForRequest()
+        loadTask.cancel()
+        barrier.release()
+        await loadTask.value
+
+        #expect(store.state.value?.season.id == "sea1")
+        #expect(store.state.value?.season.name == "Season One")
+        #expect(store.episodes.isEmpty && !store.hasLoadedEpisodes)
+        #expect(store.episodesError == nil && !store.isLoading && !store.authExpired)
+        let detailRequests = log.requests.filter { $0.url?.path == "/api/v1/seasons/sea1" }.count
+        let itemRequests = log.requests.filter { $0.url?.path.hasSuffix("/items") == true }.count
+
+        await store.loadIfNeeded(seasonId: "sea1", client: mariner)
+        #expect(log.requests.filter { $0.url?.path == "/api/v1/seasons/sea1" }.count == detailRequests)
+        #expect(log.requests.filter { $0.url?.path.hasSuffix("/items") == true }.count == itemRequests + 1)
+        #expect(store.state.value?.season.id == "sea1")
+        #expect(store.episodes.map(\.id) == ["e1", "e2"] && store.hasLoadedEpisodes)
+        #expect(store.episodesError == nil && !store.isLoading && !store.authExpired)
+    }
+
+    @Test("SeasonDetailStore fences a cancelled first episodes response after switching seasons")
+    func seasonCancelledFirstEpisodesFencesOldSeason() async {
+        let barrier = ResponseBarrier()
+        let log = RequestLog()
+        let stub = StubSession { request in
+            log.append(request)
+            let path = request.url?.path ?? ""
+            switch path {
+            case "/api/v1/seasons/sea1":
+                return .init(json: seasonDetailJSON("sea1", name: "Season One"))
+            case "/api/v1/seasons/sea2":
+                return .init(json: seasonDetailJSON("sea2", name: "Season Two"))
+            case "/api/v1/seasons/sea1/items":
+                return barrier.hold(.init(json: episodesJSON(["old"], total: 1)))
+            default:
+                return .init(json: episodesJSON(["fresh"], total: 1))
+            }
+        }
+        defer {
+            barrier.release()
+            stub.invalidate()
+        }
+        let store = SeasonDetailStore()
+        let mariner = client(stub)
+        let oldLoad = Task { await store.load(seasonId: "sea1", client: mariner) }
+        await barrier.waitForRequest()
+        await store.load(seasonId: "sea2", client: mariner)
+        barrier.release()
+        oldLoad.cancel()
+        await oldLoad.value
+
+        #expect(store.state.value?.season.id == "sea2")
+        #expect(store.state.value?.season.name == "Season Two")
+        #expect(store.episodes.map(\.id) == ["fresh"] && store.hasLoadedEpisodes)
+        #expect(store.episodesError == nil && !store.isLoading && !store.authExpired)
+        #expect(log.requests.filter { $0.url?.path == "/api/v1/seasons/sea1/items" }.count == 1)
+    }
+
+    @Test("SeasonDetailStore retains metadata after a cancelled first episode fetch and reloads explicitly")
     func seasonCancelledFirstEpisodeFetch() async {
         let barrier = ResponseBarrier()
         let stub = StubSession { request in
@@ -968,13 +1049,9 @@ struct DetailStateStoreTests {
         loadTask.cancel()
         barrier.release()
         await loadTask.value
-        if case .idle = store.state {
-            // Expected after cancelling a first load.
-        } else {
-            Issue.record("Expected cancelled first load to return to idle")
-        }
-        #expect(store.state.value == nil)
-        #expect(store.episodes.isEmpty)
+        #expect(store.state.value?.season.id == "sea1")
+        #expect(store.state.value?.season.name == "Season One")
+        #expect(store.episodes.isEmpty && !store.hasLoadedEpisodes)
         #expect(store.episodesError == nil)
         #expect(!store.isLoading && !store.authExpired)
 
@@ -988,6 +1065,7 @@ struct DetailStateStoreTests {
         await store.load(seasonId: "sea1", client: mariner)
         #expect(store.state.value?.season.id == "sea1")
         #expect(store.episodes.map(\.id) == ["e1", "e2"])
+        #expect(store.hasLoadedEpisodes)
         #expect(store.episodesError == nil)
         #expect(!store.isLoading)
     }

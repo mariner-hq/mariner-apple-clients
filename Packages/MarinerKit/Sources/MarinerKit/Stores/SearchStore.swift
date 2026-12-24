@@ -208,11 +208,12 @@ public final class SearchStore {
     /// True when this exact query and scope already has a settled response.
     /// Reappearing from a pushed detail can skip its debounce task without
     /// clearing results, loaded pages or scroll position, including while an
-    /// in-flight page is being appended to those settled results.
+    /// in-flight page is being appended to those settled results. An expired
+    /// authorization is settled as well so reentry does not repeat the 401.
     public func isSettled(query: String, scope: SearchScope) -> Bool {
         matches(query: query, scope: scope)
-            && results != nil
             && !isLoading
+            && (results != nil || authExpired)
     }
 
     public func search(query: String, scope: SearchScope, client: MarinerClient) async {
@@ -222,6 +223,7 @@ public final class SearchStore {
             clear()
             return
         }
+        guard !authExpired else { return }
         guard let id = loadState.startRequest() else { return }
         if activeQuery != trimmed || activeScope != scope {
             results = nil
@@ -251,7 +253,8 @@ public final class SearchStore {
     }
 
     public func loadMore(scope: SearchScope, client: MarinerClient) async {
-        guard !Task.isCancelled, let results, hasMore, scope == activeScope else { return }
+        guard !Task.isCancelled, !authExpired, let results, hasMore,
+              scope == activeScope else { return }
         if pagination.requiresExplicitRetry(state: loadState, hasMore: hasMore) {
             pagination.beginExplicitRetry()
         }

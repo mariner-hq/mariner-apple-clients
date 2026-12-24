@@ -79,7 +79,7 @@ public final class SeasonDetailStore {
     }
 
     public func load(seasonId: String, client: MarinerClient, force: Bool = false) async {
-        if !force, loadedId == seasonId, case .loaded = state { return }
+        if !force, loadedId == seasonId, case .loaded = state, hasLoadedEpisodes { return }
         let isNewSeason = loadedId != seasonId
         let preservesPreviousState = !isNewSeason && state.value != nil
         let previousErrorMessage = loadState.errorMessage
@@ -132,8 +132,7 @@ public final class SeasonDetailStore {
                     loadState.authExpired = previousAuthExpired
                     loadState.loadMoreError = previousLoadMoreError
                 } else if state.value == nil {
-                    state = .idle
-                    loadedId = nil
+                    state = .loaded(detail)
                 }
                 notifyLoadFinished()
                 return
