@@ -174,6 +174,60 @@ struct PlaybackSeekTests {
         #expect(engine.position == 20.25)
     }
 
+    @Test("live HLS buffered seeks stay on the reader and keep the content anchor")
+    func liveHoldbackBufferedSeekKeepsAnchor() async throws {
+        let (engine, player, service) = makeEngine(recordsProgress: true)
+        try await startHLS(
+            engine,
+            resume: 60,
+            session: hlsSession(id: "hls-resumed-live", startSeconds: 60),
+            service: service,
+            player: player
+        )
+        await engine.handle(.timeMoved(5))
+        #expect(engine.position == 65)
+
+        player.seekablePlayerSeconds = 0...30
+        player.loadedPlayerSeconds = 0...47.88
+        engine.pause()
+        await engine.handle(.timeControl(.paused))
+        let playCallsBefore = player.playCalls
+
+        await engine.seek(toContentSeconds: 100)
+        #expect(player.seekCalls == [40])
+        #expect(service.startCalls.count == 1)
+        #expect(service.endCalls.isEmpty)
+        #expect(engine.currentSessionId == "hls-resumed-live")
+        #expect(engine.windowStart == 60)
+        #expect(engine.position == 100)
+        #expect(engine.phase == .ready)
+        #expect(!engine.isPlaying)
+        #expect(player.playCalls == playCallsBefore)
+
+        await engine.handle(.timeMoved(40.25))
+        #expect(engine.position == 100.25)
+        #expect(service.savedStates.last?.position == 100.25)
+
+        service.startResults = [
+            .success(hlsSession(id: "hls-resumed-live-next", startSeconds: 300)),
+        ]
+        await engine.seek(toContentSeconds: 300)
+        #expect(service.startCalls.map(\.startSeconds) == [60, 300])
+        #expect(service.endCalls.map(\.sessionId) == ["hls-resumed-live"])
+        #expect(service.startCalls.last?.clientSessionId != service.startCalls.first?.clientSessionId)
+        #expect(engine.currentSessionId == "hls-resumed-live-next")
+        #expect(engine.windowStart == 300)
+        #expect(engine.position == 300)
+        #expect(!engine.isPlaying)
+        #expect(player.playCalls == playCallsBefore)
+
+        await engine.handle(.itemStatus(.readyToPlay, message: nil))
+        #expect(engine.phase == .ready)
+        #expect(engine.position == 300)
+        #expect(!engine.isPlaying)
+        #expect(player.playCalls == playCallsBefore)
+    }
+
     @Test("resumed stream outside-window seeks restart forward and backward")
     func resumedStreamOutsideWindowSeeksRestart() async throws {
         let (engine, player, service) = makeEngine()

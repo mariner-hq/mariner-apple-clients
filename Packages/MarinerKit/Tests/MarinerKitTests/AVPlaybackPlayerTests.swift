@@ -4,11 +4,80 @@ import Synchronization
 import Testing
 @testable import MarinerKit
 
+private final class FixedRangesPlayerItem: AVPlayerItem {
+    nonisolated(unsafe) private let seekable: [NSValue]
+    nonisolated(unsafe) private let loaded: [NSValue]
+
+    init(seekable: [NSValue], loaded: [NSValue]) {
+        self.seekable = seekable
+        self.loaded = loaded
+        super.init(
+            asset: AVURLAsset(url: URL(string: "https://mariner.test/fixture.m3u8")!),
+            automaticallyLoadedAssetKeys: nil
+        )
+    }
+
+    required init?(coder: NSCoder) {
+        return nil
+    }
+
+    override var seekableTimeRanges: [NSValue] { seekable }
+    override var loadedTimeRanges: [NSValue] { loaded }
+}
+
 @Suite("AVFoundation playback boundary")
 @MainActor
 struct AVPlaybackPlayerTests {
     private let url = FileManager.default.temporaryDirectory
         .appendingPathComponent(UUID().uuidString).appendingPathExtension("wav")
+
+    private func timeRange(_ start: Double, _ end: Double) -> NSValue {
+        NSValue(timeRange: CMTimeRange(
+            start: CMTime(seconds: start, preferredTimescale: 600),
+            end: CMTime(seconds: end, preferredTimescale: 600)
+        ))
+    }
+
+    private func player(
+        seekable: [(Double, Double)],
+        loaded: [(Double, Double)]
+    ) -> AVPlaybackPlayer {
+        let item = FixedRangesPlayerItem(
+            seekable: seekable.map { timeRange($0.0, $0.1) },
+            loaded: loaded.map { timeRange($0.0, $0.1) }
+        )
+        return AVPlaybackPlayer(
+            player: AVPlayer(playerItem: item),
+            includesFailureDetails: false
+        )
+    }
+
+    @Test("Live HLS buffered ranges stay seekable outside the held-back seekable range")
+    func liveHLSBufferedRangeSeekability() {
+        let heldBack = player(seekable: [(0, 30)], loaded: [(0, 47.88)])
+        #expect(heldBack.isPlayerTimeSeekable(40))
+        #expect(heldBack.isPlayerTimeSeekable(47.3))
+        #expect(!heldBack.isPlayerTimeSeekable(47.4))
+        #expect(!heldBack.isPlayerTimeSeekable(49))
+
+        let starting = player(seekable: [(0, 0)], loaded: [(0, 17.92)])
+        #expect(starting.isPlayerTimeSeekable(11.84))
+        #expect(starting.isPlayerTimeSeekable(17.3))
+        #expect(!starting.isPlayerTimeSeekable(17.5))
+        #expect(!starting.isPlayerTimeSeekable(-0.1))
+        #expect(!starting.isPlayerTimeSeekable(.nan))
+
+        let split = player(seekable: [(0, 30)], loaded: [(30, 47.92)])
+        #expect(split.isPlayerTimeSeekable(10))
+        #expect(split.isPlayerTimeSeekable(40))
+
+        let invalid = NSValue(timeRange: CMTimeRange(start: .invalid, duration: .zero))
+        let malformed = AVPlaybackPlayer(
+            player: AVPlayer(playerItem: FixedRangesPlayerItem(seekable: [invalid], loaded: [invalid])),
+            includesFailureDetails: false
+        )
+        #expect(!malformed.isPlayerTimeSeekable(1))
+    }
 
     // Generate a seekable four-second PCM file. Closing the writer finalizes
     // the header before AVFoundation opens the asset.

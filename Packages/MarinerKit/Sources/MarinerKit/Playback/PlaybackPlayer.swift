@@ -252,22 +252,68 @@ public final class AVPlaybackPlayer: PlaybackPlayer {
         )
     }
 
-    /// AVPlayer cancels seeks outside the item's current seekable ranges. The
-    /// engine consults this before planning an HLS native seek instead of
-    /// letting progress snap back from a rejected request.
+    /// Margin kept below the end of an AVPlayer loaded range when using it as
+    /// an HLS native-seek bound. A live playlist's advertised last segment can
+    /// end slightly before its playlist duration, and a seek into that sliver
+    /// waits for media instead of completing.
+    static let bufferedSeekSafetyMargin: Double = 0.5
+
+    /// The engine consults this before planning an HLS native seek instead of
+    /// re-minting a fresh reader. AVPlayer holds HLS live `seekableTimeRanges`
+    /// three target durations behind the encoded playlist edge, even though
+    /// native seeks inside the loaded range complete promptly. Direct and
+    /// offline assets keep their existing seekable-range behavior.
     public func isPlayerTimeSeekable(_ seconds: Double) -> Bool {
-        guard seconds.isFinite, seconds >= 0, let item = player.currentItem else { return false }
+        guard let item = player.currentItem else { return false }
+        return Self.isSeekable(
+            seconds: seconds,
+            seekableRanges: item.seekableTimeRanges,
+            loadedRanges: item.loadedTimeRanges
+        )
+    }
+
+    static func isSeekable(
+        seconds: Double,
+        seekableRanges: [NSValue],
+        loadedRanges: [NSValue]
+    ) -> Bool {
+        guard seconds.isFinite, seconds >= 0 else { return false }
         let tolerance = 0.001
-        for value in item.seekableTimeRanges {
-            let range = value.timeRangeValue
-            let start = range.start.seconds
-            let end = CMTimeRangeGetEnd(range).seconds
-            guard start.isFinite, end.isFinite else { continue }
-            if seconds >= start - tolerance, seconds <= end + tolerance {
-                return true
-            }
+        if seekableRanges.contains(where: { value in
+            contains(
+                seconds,
+                in: value,
+                upperInset: 0,
+                upperTolerance: tolerance,
+                tolerance: tolerance
+            )
+        }) {
+            return true
         }
-        return false
+        return loadedRanges.contains(where: { value in
+            contains(
+                seconds,
+                in: value,
+                upperInset: Self.bufferedSeekSafetyMargin,
+                upperTolerance: 0,
+                tolerance: tolerance
+            )
+        })
+    }
+
+    private static func contains(
+        _ seconds: Double,
+        in value: NSValue,
+        upperInset: Double,
+        upperTolerance: Double,
+        tolerance: Double
+    ) -> Bool {
+        let range = value.timeRangeValue
+        let start = range.start.seconds
+        let end = CMTimeRangeGetEnd(range).seconds
+        guard start.isFinite, end.isFinite else { return false }
+        return seconds >= start - tolerance
+            && seconds <= end - upperInset + upperTolerance
     }
 
     public func seekAndReportCompletion(toSeconds seconds: Double) async -> Bool {

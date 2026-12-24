@@ -42,6 +42,7 @@ final class FakePlaybackPlayer: PlaybackPlayer {
     var durationSuspension: PlaybackSuspension?
     var audioLoadSuspension: PlaybackSuspension?
     var seekablePlayerSeconds: ClosedRange<Double>?
+    var loadedPlayerSeconds: ClosedRange<Double>?
     var seekCompletionResults: [Bool] = []
     var installed: [(url: URL, headers: [String: String])] = []
     var playCalls = 0
@@ -96,9 +97,21 @@ final class FakePlaybackPlayer: PlaybackPlayer {
     }
 
     func isPlayerTimeSeekable(_ seconds: Double) -> Bool {
-        guard let seekablePlayerSeconds else { return true }
-        return seconds >= seekablePlayerSeconds.lowerBound
-            && seconds <= seekablePlayerSeconds.upperBound
+        guard seekablePlayerSeconds != nil || loadedPlayerSeconds != nil else { return true }
+        guard seconds.isFinite, seconds >= 0 else { return false }
+        func contains(_ range: ClosedRange<Double>, upperInset: Double) -> Bool {
+            seconds >= range.lowerBound - 0.001
+                && seconds <= range.upperBound - upperInset
+        }
+        if let seekablePlayerSeconds,
+           contains(seekablePlayerSeconds, upperInset: 0) {
+            return true
+        }
+        if let loadedPlayerSeconds,
+           contains(loadedPlayerSeconds, upperInset: AVPlaybackPlayer.bufferedSeekSafetyMargin) {
+            return true
+        }
+        return false
     }
 
     func seekAndReportCompletion(toSeconds seconds: Double) async -> Bool {
