@@ -1363,7 +1363,11 @@ final class SessionUITests: XCTestCase {
         identityClose.tap()
         XCTAssertFalse(app.buttons["Close player"].exists)
         try markFixturePhase("post_local_resume")
-        select(tabButtons(app)["More"].firstMatch)
+        // The player can leave the accessibility tree before its dismissal
+        // animation releases hit testing. Wait for the underlying tab first.
+        let moreAfterPlayback = tabButtons(app)["More"].firstMatch
+        XCTAssertTrue(moreAfterPlayback.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        select(moreAfterPlayback)
 
         let cancelArrival = app.buttons["Cancel preparation, Arrival"]
         for _ in 0..<3 {
@@ -2664,13 +2668,6 @@ final class SessionUITests: XCTestCase {
             }
         }
         tab.tap()
-        if !tab.isSelected {
-            // A just-dismissed overlay transition can swallow the first tap.
-            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
-            if !tab.isSelected, waitForHittable(tab, timeout: 1) {
-                tab.tap()
-            }
-        }
         let deadline = Date().addingTimeInterval(5)
         while !tab.isSelected && Date() < deadline {
             RunLoop.current.run(until: Date().addingTimeInterval(0.05))
