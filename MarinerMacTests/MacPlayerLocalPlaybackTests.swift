@@ -59,10 +59,10 @@ private final class MacPlayerKeyWindowIsolation {
         }
         for state in states.reversed() {
             if state.wasMain {
-                state.window.makeMainWindow()
+                state.window.makeMain()
             }
             if state.wasKey {
-                state.window.makeKeyWindow()
+                state.window.makeKey()
             }
             if let responder = state.firstResponder,
                state.window.firstResponder !== responder {

@@ -415,7 +415,10 @@ struct MacHomeTests {
             .marinerThemeContext(.marinerDark)
             let host = MacPartyHost(root: root, size: size)
             defer { host.tearDown() }
-            try await host.settle()
+            try await macPartyWait("local Home resume control in \(language.rawValue)") {
+                host.layout()
+                return host.exists(identifier: "home.continueWatching.play.film")
+            }
             let label = "\(strings.home.resume), Harbor"
             let details = strings.openDetails("Harbor")
             let ax = host.accessibilitySnapshot()
@@ -521,7 +524,11 @@ struct MacHomeTests {
         .marinerThemeContext(.marinerDark)
         let host = MacPartyHost(root: root, size: size)
         defer { host.tearDown() }
-        try await host.settle()
+        try await macPartyWait("enriched Home details and resume controls") {
+            host.layout()
+            return host.exists(identifier: "home.details.film")
+                && host.exists(identifier: "home.continueWatching.play.film")
+        }
         let ax = host.accessibilitySnapshot()
         #expect(ax.contains(englishStrings.openDetails("Harbor Lights")))
         #expect(ax.contains("\(englishStrings.home.resume), Harbor Lights"))
