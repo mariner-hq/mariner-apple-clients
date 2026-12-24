@@ -594,16 +594,8 @@ struct MacLibraryShell: View {
     @ViewBuilder
     private var backToolbarButton: some View {
         if !navigation.path.isEmpty {
-            let title = strings.tour.back
-            Button(action: goBack) {
-                Label(title, systemImage: "chevron.backward")
-                    .labelStyle(.iconOnly)
-                    .frame(minWidth: 44, minHeight: 44, alignment: .center)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel(title)
-            .help(title)
-            .keyboardShortcut("[", modifiers: .command)
+            MacLibraryToolbarButton(title: strings.tour.back, systemImage: "chevron.backward", action: goBack)
+                .keyboardShortcut("[", modifiers: .command)
         }
     }
 
@@ -611,43 +603,19 @@ struct MacLibraryShell: View {
         let title = isSidebarVisible
             ? strings.tabs.hideSidebar
             : strings.tabs.showSidebar
-        return Button(action: toggleSidebar) {
-            Label(
-                title,
-                systemImage: layoutDirection == .rightToLeft ? "sidebar.right" : "sidebar.left"
-            )
-            .labelStyle(.iconOnly)
-            .frame(minWidth: 44, minHeight: 44, alignment: .center)
-            .contentShape(Rectangle())
-        }
-        .accessibilityLabel(title)
-        .help(title)
+        return MacLibraryToolbarButton(
+            title: title,
+            systemImage: layoutDirection == .rightToLeft ? "sidebar.right" : "sidebar.left",
+            action: toggleSidebar
+        )
     }
 
     private var searchToolbarButton: some View {
-        Button {
-            presentSearch()
-        } label: {
-            Label(strings.more.search, systemImage: "magnifyingglass")
-                .labelStyle(.iconOnly)
-                .frame(minWidth: 44, minHeight: 44, alignment: .center)
-                .contentShape(Rectangle())
-        }
-        .accessibilityLabel(strings.more.search)
-        .help(strings.more.search)
+        MacLibraryToolbarButton(title: strings.more.search, systemImage: "magnifyingglass", action: presentSearch)
     }
 
     private var refreshToolbarButton: some View {
-        Button {
-            refreshActiveSurface()
-        } label: {
-            Label(strings.common.refresh, systemImage: "arrow.clockwise")
-                .labelStyle(.iconOnly)
-                .frame(minWidth: 44, minHeight: 44, alignment: .center)
-                .contentShape(Rectangle())
-        }
-        .accessibilityLabel(strings.common.refresh)
-        .help(strings.common.refresh)
+        MacLibraryToolbarButton(title: strings.common.refresh, systemImage: "arrow.clockwise", action: refreshActiveSurface)
     }
 
     private var macDownloadHandler: (@MainActor @Sendable (MediaItem) -> Void)? {

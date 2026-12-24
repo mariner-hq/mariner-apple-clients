@@ -1,5 +1,22 @@
 import SwiftUI
 
+struct MacLibraryToolbarButton: View {
+    let title: String
+    let systemImage: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label(title, systemImage: systemImage)
+                .labelStyle(.iconOnly)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(title)
+        .help(title)
+    }
+}
+
 /// Semantic placement groups for the signed-in macOS library toolbar.
 enum MacToolbarGroup: Equatable, Sendable {
     /// Navigation controls that belong beside the sidebar: the detail back
