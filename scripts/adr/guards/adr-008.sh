@@ -20,7 +20,11 @@ grep -q -- '--list' scripts/verify.sh || fail "verify.sh must support --list"
 grep -q 'HAS_MAC' scripts/verify.sh || fail "verify.sh must scope macOS gates"
 grep -q 'HAS_MAC' scripts/verify/lib.sh || fail "verify scope detection must cover macOS changes"
 grep -q 'MarinerTests' scripts/verify/lib.sh || fail "verify scope detection must cover MarinerTests"
-require_file scripts/verify/test_ui_harness.py
-grep -q 'test_ui_harness.py' scripts/verify/guards.sh || fail "guards gate must run UI harness regression tests"
+require_file scripts/verify/gate_scheduler.py
+grep -q 'gate_scheduler.py' scripts/verify.sh || fail "verify.sh must launch the gate scheduler"
+for suite in test_ui_harness test_coverage_harness test_build_gates test_gate_scheduler; do
+  require_file "scripts/verify/$suite.py"
+  grep -Fxq "python3 -B scripts/verify/$suite.py" scripts/verify/guards.sh || fail "guards must run $suite"
+done
 
 ok "change-scoped verification harness intact"

@@ -82,6 +82,9 @@ Commands:
 
 - Verify (auto-scoped): `bash scripts/verify.sh`
 - Full gate: `bash scripts/verify.sh --all` (guards + kit-test + coverage + ios-build + ios-test + ui-test + release-build + macos-build + macos-test + project-drift)
+- Use one scheduler per checkout. `--jobs=2` caps concurrent gates; use
+  `MARINER_UI_LANES=1 bash scripts/verify.sh --all --serial` for serial diagnosis.
+  Check `.build/verify-logs/manifest.json` and individual gate logs.
 - Kit tests: `swift test --package-path Packages/MarinerKit`
 - Build iOS simulator: `xcodebuild -project Mariner.xcodeproj -scheme Mariner -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build`
 - Build release device target: `bash scripts/verify/release-build.sh`

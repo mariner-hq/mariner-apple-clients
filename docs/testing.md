@@ -23,14 +23,37 @@ Scopes are detected from changed paths (staged + unstaged + untracked):
 | Changed path | Gates |
 |---|---|
 | `.agents/**`, `docs/**`, `AGENTS.md`, `CONTRIBUTING.md`, `README.md`, `scripts/**` | `guards` (always) |
-| `Packages/MarinerKit/**` | `guards`, `kit-test`, `coverage` |
-| `Mariner/**`, `MarinerTests/**`, `MarinerUITests/**`, `scripts/verify/ui-test.sh`, `scripts/verify/ui_fixture.py`, `scripts/verify/PlaybackFixture.swift` | `guards`, `ios-build`, `ios-test`, `ui-test`, `release-build` |
+| `Packages/MarinerKit/**`, `scripts/verify/test_coverage_harness.py` | `guards`, `kit-test`, `coverage` |
+| `Mariner/**`, `MarinerTests/**`, `MarinerUITests/**`, `scripts/verify/ui-test.sh`, `scripts/verify/ui_*.py`, `scripts/verify/test_ui_harness.py`, `scripts/ci/ui_partitions.json`, `scripts/verify/PlaybackFixture.swift` | `guards`, `ios-build`, `ios-test`, `ui-test`, `release-build` |
 | `MarinerMac/**`, `MarinerMacTests/**`, `scripts/verify/macos-build.sh`, `scripts/verify/macos-test.sh` | `guards`, `macos-build`, `macos-test` |
-| `project.yml`, `Mariner.xcodeproj/**` | both app gate sets plus `project-drift` |
+| `project.yml`, `Mariner.xcodeproj/**`, `scripts/verify/test_build_gates.py` | both app gate sets plus `project-drift` |
 
 `--scope=kit|app|mac|docs|all` forces a scope (`app` covers both the iOS and
 macOS targets; `mac` covers only the macOS target). `--only=` / `--skip=`
-override selection by gate name. Logs land in `.build/verify-logs/` (gitignored).
+override local selection by gate name except in full or CI runs.
+
+The scheduler locks the checkout and writes `.build/verify-logs/manifest.json`
+with timings, resource estimates and gate log checksums. `--jobs=N` caps
+concurrent gates. To reproduce a failure without concurrency, run
+`MARINER_UI_LANES=1 bash scripts/verify.sh --all --serial`. Avoid concurrent
+standalone scripts sharing logs or DerivedData with the scheduler.
+`--benchmark-shared-build` opts into paired Debug build/test reuse with
+same-run receipts. Each selected pair must list the build before the test
+in serial mode. Both tests still execute. SwiftPM uses distinct scratch
+directories under `.build/swiftpm/` for normal and instrumented tests.
+
+For measured local calibration, `MARINER_VERIFY_CPU_CAPACITY` and
+`MARINER_VERIFY_MEMORY_CAPACITY_MB` set scheduling budgets;
+`MARINER_VERIFY_UI_CPU_PER_LANE` and `MARINER_VERIFY_UI_MEMORY_MB_PER_LANE`
+set simulator estimates. `MARINER_VERIFY_GATE_BUDGETS` accepts a JSON object
+keyed by gate name with positive integer `cpu` and `memory_mb` estimates.
+These estimates control admission, not OS resource limits.
+
+The scheduler allows 40 seconds by default for UI teardown after cancellation.
+The matching `ui-leases/<run_id>.json` under the log directory must confirm
+cleanup with empty `unresolved_children` and `unresolved_simulators` arrays.
+After a forced kill, check any unconfirmed processes and simulator IDs against
+the current run before manual cleanup. SIGKILL cannot run exit handlers.
 
 Local UI journey selection is validated before any simulator or process starts:
 `MARINER_UI_ONLY_TEST=<exact method>` remains the single-journey selector, and

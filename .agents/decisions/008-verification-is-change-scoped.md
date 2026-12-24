@@ -36,11 +36,17 @@ enforced_by:
    tests and simulator UI automation. Physical-device checks remain in
    `docs/testing.md`.
 
+6. **Parallel execution retains all evidence.** One scheduler owns a checkout
+   at a time. Every selected gate must run with fresh, intact logs. UI lanes
+   must prove the selected journeys passed exactly once and confirm cleanup.
+   Reuse compiled products only, never cached test results.
+
 ## Enforcement
 
 - `scripts/adr/guards/adr-008.sh` -- verifies `scripts/verify.sh`, its gate
   files and executable bits, and that all gate names are wired.
-- `scripts/verify/guards.sh` -- runs ADR format/index/guard checks.
+- `scripts/verify/guards.sh` -- runs ADR checks and scheduler, build, coverage
+  and UI harness regression tests.
 
 ## Consequences
 
@@ -53,4 +59,5 @@ enforced_by:
   target, scoped to `MarinerMac/` and `MarinerMacTests/` changes and `--all`.
 - 2026-12-22 -- `MarinerTests/` changes select the iOS app gates; local UI
   journey groups are validated, `--all` and CI reject journey narrowing, and
-  `scripts/verify/guards.sh` runs harness regression tests.
+   `scripts/verify/guards.sh` runs harness regression tests.
+- 2026-12-24 -- add bounded scheduling, isolated simulator lanes and evidence checks.

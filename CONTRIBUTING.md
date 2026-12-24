@@ -219,6 +219,7 @@ Run this before opening a PR -- the applicable gates are required in review:
 ```bash
 bash scripts/verify.sh          # change-scoped, runs applicable gates
 bash scripts/verify.sh --all    # every gate (release / cross-cutting changes)
+MARINER_UI_LANES=1 bash scripts/verify.sh --all --serial  # diagnose concurrency issues
 bash scripts/verify.sh --only=kit-test
 bash scripts/verify.sh --only=macos-build
 bash scripts/verify.sh --list --scope=app
