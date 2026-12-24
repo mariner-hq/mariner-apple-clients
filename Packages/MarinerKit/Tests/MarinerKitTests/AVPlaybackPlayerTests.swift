@@ -4,6 +4,36 @@ import Synchronization
 import Testing
 @testable import MarinerKit
 
+private final class CancellableSeekPlayerItem: AVPlayerItem {
+    nonisolated(unsafe) var cancelPendingSeeksCalls = 0
+
+    override func cancelPendingSeeks() {
+        cancelPendingSeeksCalls += 1
+        super.cancelPendingSeeks()
+    }
+}
+
+private final class ControlledSeekPlayer: AVPlayer {
+    nonisolated(unsafe) var seekCalls: [Double] = []
+    nonisolated(unsafe) var completions: [(Bool) -> Void] = []
+    nonisolated(unsafe) var onSeek: (() -> Void)?
+
+    override func seek(
+        to time: CMTime,
+        toleranceBefore: CMTime,
+        toleranceAfter: CMTime,
+        completionHandler: @escaping (Bool) -> Void
+    ) {
+        seekCalls.append(time.seconds)
+        completions.append(completionHandler)
+        onSeek?()
+    }
+
+    func completeSeek(at index: Int, finished: Bool) {
+        completions[index](finished)
+    }
+}
+
 private final class FixedRangesPlayerItem: AVPlayerItem {
     nonisolated(unsafe) private let seekable: [NSValue]
     nonisolated(unsafe) private let loaded: [NSValue]
@@ -58,22 +88,23 @@ struct AVPlaybackPlayerTests {
         let loadedEnd = CMTime(seconds: 89.917, preferredTimescale: 600).seconds
         let frontier = 72 + (loadedEnd - 72) / 3 - AVPlaybackPlayer.bufferedSeekSafetyMargin
         #expect(heldBack.isPlayerTimeSeekable(72))
-        #expect(!heldBack.isPlayerTimeSpeculativelySeekable(72))
-        #expect(heldBack.isPlayerTimeSeekable(75))
-        #expect(heldBack.isPlayerTimeSpeculativelySeekable(75))
-        #expect(heldBack.isPlayerTimeSeekable(frontier))
-        #expect(!heldBack.isPlayerTimeSeekable(frontier + 0.001))
-        #expect(!heldBack.isPlayerTimeSeekable(78))
-        #expect(!heldBack.isPlayerTimeSeekable(89.817))
-        #expect(!heldBack.isPlayerTimeSeekable(90.117))
+        #expect(heldBack.nativeSeekability(for: 72) == .nominal)
+        #expect(!heldBack.isPlayerTimeSeekable(75))
+        #expect(heldBack.nativeSeekability(for: 75) == .speculative)
+        #expect(heldBack.nativeSeekability(for: frontier) == .speculative)
+        #expect(heldBack.nativeSeekability(for: frontier + 0.001) == .none)
+        #expect(heldBack.nativeSeekability(for: 78) == .none)
+        #expect(heldBack.nativeSeekability(for: 89.817) == .none)
+        #expect(heldBack.nativeSeekability(for: 90.117) == .none)
 
         let starting = player(seekable: [(0, 0)], loaded: [(0, 17.92)])
         #expect(starting.isPlayerTimeSeekable(0))
-        #expect(!starting.isPlayerTimeSeekable(11.84))
-        #expect(!starting.isPlayerTimeSeekable(17.3))
-        #expect(!starting.isPlayerTimeSeekable(17.5))
-        #expect(!starting.isPlayerTimeSeekable(-0.1))
-        #expect(!starting.isPlayerTimeSeekable(.nan))
+        #expect(starting.nativeSeekability(for: 0) == .nominal)
+        #expect(starting.nativeSeekability(for: 11.84) == .none)
+        #expect(starting.nativeSeekability(for: 17.3) == .none)
+        #expect(starting.nativeSeekability(for: 17.5) == .none)
+        #expect(starting.nativeSeekability(for: -0.1) == .none)
+        #expect(starting.nativeSeekability(for: .nan) == .none)
 
         let split = player(seekable: [(0, 30)], loaded: [(30, 47.92)])
         let splitLoadedEnd = CMTime(seconds: 47.92, preferredTimescale: 600).seconds
@@ -81,41 +112,174 @@ struct AVPlaybackPlayerTests {
             + (splitLoadedEnd - 30) / 3
             - AVPlaybackPlayer.bufferedSeekSafetyMargin
         #expect(split.isPlayerTimeSeekable(10))
-        #expect(split.isPlayerTimeSeekable(splitFrontier))
-        #expect(!split.isPlayerTimeSeekable(splitFrontier + 0.001))
-        #expect(!split.isPlayerTimeSeekable(40))
+        #expect(split.nativeSeekability(for: splitFrontier) == .speculative)
+        #expect(split.nativeSeekability(for: splitFrontier + 0.001) == .none)
+        #expect(split.nativeSeekability(for: 40) == .none)
+
+        let zeroWidth = player(seekable: [(30, 30)], loaded: [(30, 40)])
+        #expect(zeroWidth.isPlayerTimeSeekable(30))
+        #expect(zeroWidth.nativeSeekability(for: 31) == .none)
+
+        let partialBuffer = player(seekable: [(0, 72)], loaded: [(0, 76)])
+        let partialFrontier = 72 + (76 - 72) / 3 - AVPlaybackPlayer.bufferedSeekSafetyMargin
+        #expect(partialBuffer.nativeSeekability(for: partialFrontier) == .speculative)
+        #expect(partialBuffer.nativeSeekability(for: partialFrontier + 0.001) == .none)
+
+        let irregular = player(seekable: [(0, 54)], loaded: [(0, 89.917)])
+        let irregularEnd = CMTime(seconds: 89.917, preferredTimescale: 600).seconds
+        let irregularFrontier = 54
+            + (irregularEnd - 54) / 3
+            - AVPlaybackPlayer.bufferedSeekSafetyMargin
+        #expect(irregular.nativeSeekability(for: irregularFrontier) == .speculative)
+        #expect(irregular.nativeSeekability(for: irregularFrontier + 0.001) == .none)
 
         let invalid = NSValue(timeRange: CMTimeRange(start: .invalid, duration: .zero))
         let malformed = AVPlaybackPlayer(
             player: AVPlayer(playerItem: FixedRangesPlayerItem(seekable: [invalid], loaded: [invalid])),
             includesFailureDetails: false
         )
-        #expect(!malformed.isPlayerTimeSeekable(1))
+        #expect(malformed.nativeSeekability(for: 1) == .none)
     }
 
     @Test("Loaded-only seekability rejects stale behind-window media, gaps and short ranges")
     func liveHLSSpeculativeRangeDefenses() {
         let behind = player(seekable: [(10, 30)], loaded: [(0, 30)])
         #expect(behind.isPlayerTimeSeekable(20))
-        #expect(!behind.isPlayerTimeSeekable(5))
-        #expect(!behind.isPlayerTimeSpeculativelySeekable(5))
-        #expect(!behind.isPlayerTimeSeekable(30.5))
+        #expect(behind.nativeSeekability(for: 5) == .none)
+        #expect(behind.nativeSeekability(for: 30.5) == .none)
 
         let gap = player(seekable: [(0, 30)], loaded: [(0, 30), (33, 36)])
         #expect(gap.isPlayerTimeSeekable(30))
-        #expect(!gap.isPlayerTimeSeekable(31.4))
-        #expect(!gap.isPlayerTimeSeekable(34))
-        #expect(!gap.isPlayerTimeSpeculativelySeekable(34))
+        #expect(gap.nativeSeekability(for: 31.4) == .none)
+        #expect(gap.nativeSeekability(for: 34) == .none)
 
         let contiguous = player(seekable: [(0, 30)], loaded: [(0, 30), (30, 36)])
-        #expect(contiguous.isPlayerTimeSeekable(31.4))
-        #expect(contiguous.isPlayerTimeSpeculativelySeekable(31.4))
-        #expect(!contiguous.isPlayerTimeSpeculativelySeekable(20))
+        #expect(contiguous.nativeSeekability(for: 31.4) == .speculative)
+        #expect(contiguous.nativeSeekability(for: 20) == .nominal)
 
         let shortRange = player(seekable: [(10, 30)], loaded: [(10, 30.2)])
         #expect(shortRange.isPlayerTimeSeekable(29.9))
         #expect(shortRange.isPlayerTimeSeekable(30))
-        #expect(!shortRange.isPlayerTimeSeekable(30.1))
+        #expect(shortRange.nativeSeekability(for: 30.1) == .none)
+    }
+
+    private func controlledSeekPlayer() -> (
+        AVPlaybackPlayer,
+        ControlledSeekPlayer,
+        CancellableSeekPlayerItem
+    ) {
+        let item = CancellableSeekPlayerItem(
+            asset: AVURLAsset(url: URL(string: "https://mariner.test/fixture.m3u8")!)
+        )
+        let player = ControlledSeekPlayer()
+        player.replaceCurrentItem(with: item)
+        let avPlayer = AVPlaybackPlayer(player: player, includesFailureDetails: false)
+        return (avPlayer, player, item)
+    }
+
+    @Test("Cancelling a native seek cancels owned pending seeks and ignores late callbacks")
+    func nativeSeekCancellationCancelsOwnedPendingSeeks() async {
+        let (player, controlled, item) = controlledSeekPlayer()
+        let task = Task { await player.seekAndReportCompletion(toSeconds: 1) }
+        for _ in 0..<50 where controlled.seekCalls.isEmpty {
+            await Task.yield()
+        }
+        #expect(controlled.seekCalls == [1])
+        task.cancel()
+        let result = await task.value
+        #expect(!result)
+        #expect(item.cancelPendingSeeksCalls == 1)
+        controlled.completeSeek(at: 0, finished: true)
+        let next = Task { await player.seekAndReportCompletion(toSeconds: 2) }
+        for _ in 0..<50 where controlled.seekCalls.count < 2 {
+            await Task.yield()
+        }
+        #expect(controlled.seekCalls == [1, 2])
+        controlled.completeSeek(at: 1, finished: true)
+        #expect(await next.value)
+        #expect(item.cancelPendingSeeksCalls == 1)
+    }
+
+    @Test("A cancelled task during seek start cancels the just-started owned seek")
+    func nativeSeekStartCancellationGuard() async {
+        let (player, controlled, item) = controlledSeekPlayer()
+        var task: Task<Bool, Never>?
+        controlled.onSeek = { task?.cancel() }
+        let pending = Task { @MainActor in
+            await player.seekAndReportCompletion(toSeconds: 1)
+        }
+        task = pending
+        let result = await pending.value
+        #expect(!result)
+        #expect(item.cancelPendingSeeksCalls == 1)
+        #expect(controlled.seekCalls == [1])
+    }
+
+    @Test("A pre-cancelled native seek never starts an AVPlayer seek")
+    func nativeSeekPreCancelledDoesNotStart() async {
+        let (player, controlled, item) = controlledSeekPlayer()
+        let task = Task { @MainActor in
+            withUnsafeCurrentTask { $0?.cancel() }
+            return await player.seekAndReportCompletion(toSeconds: 1)
+        }
+        #expect(await task.value == false)
+        #expect(controlled.seekCalls.isEmpty)
+        #expect(item.cancelPendingSeeksCalls == 0)
+    }
+
+    @Test("Newer native seek fences stale cancellation and late completion")
+    func nativeSeekNewerOperationFencesStaleCancellation() async {
+        let (player, controlled, item) = controlledSeekPlayer()
+        let first = Task { await player.seekAndReportCompletion(toSeconds: 1) }
+        for _ in 0..<50 where controlled.seekCalls.count < 1 {
+            await Task.yield()
+        }
+        #expect(controlled.seekCalls == [1])
+        let second = Task { await player.seekAndReportCompletion(toSeconds: 2) }
+        for _ in 0..<50 where controlled.seekCalls.count < 2 {
+            await Task.yield()
+        }
+        #expect(controlled.seekCalls == [1, 2])
+        let cancelsAfterSecondStarted = item.cancelPendingSeeksCalls
+        #expect(cancelsAfterSecondStarted == 1)
+        first.cancel()
+        for _ in 0..<10 {
+            await Task.yield()
+        }
+        #expect(item.cancelPendingSeeksCalls == cancelsAfterSecondStarted)
+        controlled.completeSeek(at: 0, finished: true)
+        for _ in 0..<10 {
+            await Task.yield()
+        }
+        #expect(item.cancelPendingSeeksCalls == cancelsAfterSecondStarted)
+        #expect(await first.value == false)
+        controlled.completeSeek(at: 1, finished: true)
+        #expect(await second.value)
+        #expect(item.cancelPendingSeeksCalls == cancelsAfterSecondStarted)
+    }
+
+    @Test("Item clear retires a pending seek and ignores a late landing callback")
+    func nativeSeekClearItemRetiresPendingSeek() async {
+        let (player, controlled, item) = controlledSeekPlayer()
+        var result: Bool?
+        let task = Task { @MainActor in
+            let landed = await player.seekAndReportCompletion(toSeconds: 1)
+            result = landed
+            return landed
+        }
+        for _ in 0..<50 where controlled.seekCalls.count < 1 {
+            await Task.yield()
+        }
+        player.clearItem()
+        for _ in 0..<50 where result == nil {
+            await Task.yield()
+        }
+        #expect(result == false)
+        #expect(item.cancelPendingSeeksCalls == 1)
+        controlled.completeSeek(at: 0, finished: true)
+        #expect(await task.value == false)
+        #expect(result == false)
+        #expect(item.cancelPendingSeeksCalls == 1)
     }
 
     @Test("Native seek completion is single-shot across cancellation and late callbacks")

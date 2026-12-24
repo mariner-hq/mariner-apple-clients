@@ -5,6 +5,7 @@ import Foundation
 /// it re-mint a reader anchored at the target with a new client session id.
 extension PlaybackEngine {
     static let hlsEndRunwaySeconds: Double = 1
+    static let speculativeProgressAdvanceThreshold: Double = 0.25
 
     /// Stale periodic ticks from before a seek can arrive after it lands. Keep
     /// the pre-seek position as a fence: a tick around that old position is
@@ -57,8 +58,12 @@ extension PlaybackEngine {
         }
         guard player.hasItem, let source else { return }
         didReachEnd = false
-        let previousContent = position
-        let playerBeforeContent = timebase.contentTime(fromPlayerSeconds: player.currentTimeSeconds)
+        let pendingConfirmed = pendingSpeculativeSeek != nil
+            ? seekPreviousContentSeconds
+            : nil
+        let previousContent = pendingConfirmed ?? position
+        let playerBeforeContent = pendingConfirmed
+            ?? timebase.contentTime(fromPlayerSeconds: player.currentTimeSeconds)
         let token = beginSeek()
         let clamped = clampedPosition(target)
         switch source.kind {
@@ -103,6 +108,7 @@ extension PlaybackEngine {
 
     private func beginSeek() -> Int {
         retirePendingSpeculativeSeek(.cancelled)
+        cancelSpeculativePlaybackConfirmation(clearTarget: true)
         seekGeneration &+= 1
         activeNativeSeekToken = nil
         return seekGeneration
@@ -116,11 +122,85 @@ extension PlaybackEngine {
         pending?.finish(outcome)
     }
 
-    func cancelPendingSpeculativeSeek() {
-        guard pendingSpeculativeSeek != nil else { return }
-        retirePendingSpeculativeSeek(.cancelled)
-        activeNativeSeekToken = nil
-        clearSeekLandingFence()
+    func reconcileSpeculativeStateBeforeFailure() {
+        reconcilePendingSpeculativeSeekForProgress()
+        cancelSpeculativePlaybackConfirmation(clearTarget: true)
+    }
+
+    func cancelSpeculativePlaybackConfirmation(clearTarget: Bool) {
+        speculativePlaybackConfirmationToken &+= 1
+        speculativePlaybackConfirmationTask?.cancel()
+        speculativePlaybackConfirmationTask = nil
+        if clearTarget {
+            speculativePlaybackTarget = nil
+        }
+    }
+
+    func noteSpeculativePlaybackProgress(_ contentSeconds: Double) {
+        guard let target = speculativePlaybackTarget else { return }
+        if contentSeconds > target + Self.speculativeProgressAdvanceThreshold {
+            cancelSpeculativePlaybackConfirmation(clearTarget: true)
+        }
+    }
+
+    func scheduleSpeculativePlaybackConfirmationIfNeeded() {
+        guard let target = speculativePlaybackTarget else { return }
+        guard !tornDown, source?.kind == .hls, phase == .ready, player.hasItem,
+              shouldPlayWhenReady, !interrupted, !localPlaybackHold, !didReachEnd
+        else { return }
+        cancelSpeculativePlaybackConfirmation(clearTarget: false)
+        let token = speculativePlaybackConfirmationToken
+        let lease = captureSourceLease()
+        let seekGenerationSnapshot = seekGeneration
+        let sleep = speculativeProgressSleep
+        let timeout = speculativeProgressTimeout
+        speculativePlaybackConfirmationTask = Task { @MainActor [weak self] in
+            do {
+                try await sleep(timeout)
+            } catch {
+                return
+            }
+            guard !Task.isCancelled, let self else { return }
+            await self.confirmSpeculativePlaybackProgress(
+                token: token,
+                lease: lease,
+                seekGeneration: seekGenerationSnapshot,
+                target: target
+            )
+        }
+    }
+
+    private func confirmSpeculativePlaybackProgress(
+        token: Int,
+        lease: SourceLease,
+        seekGeneration: Int,
+        target: Double
+    ) async {
+        guard token == speculativePlaybackConfirmationToken else { return }
+        speculativePlaybackConfirmationTask = nil
+        guard speculativePlaybackTarget == target else { return }
+        let actualPlayerSeconds = player.currentTimeSeconds
+        if actualPlayerSeconds.isFinite {
+            let content = clampedPosition(
+                timebase.contentTime(fromPlayerSeconds: actualPlayerSeconds)
+            )
+            if content > target + Self.speculativeProgressAdvanceThreshold {
+                cancelSpeculativePlaybackConfirmation(clearTarget: true)
+                return
+            }
+        }
+        guard !tornDown, !Task.isCancelled, isCurrentLease(lease),
+              self.seekGeneration == seekGeneration,
+              source?.kind == .hls, phase == .ready, player.hasItem,
+              shouldPlayWhenReady, !interrupted, !localPlaybackHold, !didReachEnd
+        else { return }
+        cancelSpeculativePlaybackConfirmation(clearTarget: true)
+        let anchor = hlsRestartAnchor(for: target)
+        await waitForHlsRestart(
+            at: anchor,
+            previousContent: target,
+            playerBeforeContent: nil
+        )
     }
 
     /// A teardown or item replacement must record the media position the
@@ -266,10 +346,10 @@ extension PlaybackEngine {
         guard source?.kind == .hls else { return }
         let clamped = clampedPosition(target)
         let mediaTarget = max(0, clamped - windowStart)
-        let canSeekNatively = clamped >= windowStart
-            && player.isPlayerTimeSeekable(mediaTarget)
+        let seekability = player.nativeSeekability(for: mediaTarget)
+        let canSeekNatively = clamped >= windowStart && seekability != .none
         if canSeekNatively {
-            let speculative = player.isPlayerTimeSpeculativelySeekable(mediaTarget)
+            let speculative = seekability == .speculative
             position = clamped
             beginSeekLandingFence(
                 target: clamped,
@@ -297,6 +377,21 @@ extension PlaybackEngine {
                     reconcileNativeSeekPosition()
                     return
                 }
+                if speculative {
+                    let actualPlayerSeconds = player.currentTimeSeconds
+                    if actualPlayerSeconds.isFinite,
+                       abs(actualPlayerSeconds - mediaTarget) > seekLandingTolerance {
+                        let anchor = hlsRestartAnchor(for: clamped)
+                        await waitForHlsRestart(
+                            at: anchor,
+                            previousContent: previousContent,
+                            playerBeforeContent: playerBeforeContent
+                        )
+                        return
+                    }
+                    speculativePlaybackTarget = clamped
+                    scheduleSpeculativePlaybackConfirmationIfNeeded()
+                }
                 return
             case .timedOut, .rejected:
                 guard source?.kind == .hls else {
@@ -320,7 +415,13 @@ extension PlaybackEngine {
                     reconcileNativeSeekPosition()
                     return
                 }
-                reconcileNativeSeekPosition()
+                if speculative {
+                    clearSeekLandingFence()
+                    position = clampedPosition(previousContent)
+                    onPresentationChanged?()
+                } else {
+                    reconcileNativeSeekPosition()
+                }
                 return
             }
         }

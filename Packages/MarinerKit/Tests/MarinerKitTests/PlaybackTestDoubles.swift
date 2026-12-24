@@ -104,21 +104,24 @@ final class FakePlaybackPlayer: PlaybackPlayer {
         ))
     }
 
-    private func seekability(_ seconds: Double) -> AVPlaybackPlayer.NativeSeekability {
+    var nativeSeekabilityOverride: PlaybackSeekability?
+
+    private func seekability(_ seconds: Double) -> PlaybackSeekability {
         guard seekablePlayerSeconds != nil || loadedPlayerSeconds != nil else { return .nominal }
         return AVPlaybackPlayer.nativeSeekability(
             seconds: seconds,
             seekableRanges: seekablePlayerSeconds.map { [rangeValue($0)] } ?? [],
             loadedRanges: loadedPlayerSeconds.map { [rangeValue($0)] } ?? []
-        )
+        ).playbackSeekability
     }
 
     func isPlayerTimeSeekable(_ seconds: Double) -> Bool {
-        seekability(seconds) != .none
+        seekability(seconds) == .nominal
     }
 
-    func isPlayerTimeSpeculativelySeekable(_ seconds: Double) -> Bool {
-        seekability(seconds) == .speculative
+    func nativeSeekability(for seconds: Double) -> PlaybackSeekability {
+        if let nativeSeekabilityOverride { return nativeSeekabilityOverride }
+        return seekability(seconds)
     }
 
     func seekAndReportCompletion(toSeconds seconds: Double) async -> Bool {

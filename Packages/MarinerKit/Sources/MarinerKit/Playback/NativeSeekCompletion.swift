@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 
 /// Single-shot completion for one native seek attempt. Cancellation or
@@ -24,6 +25,12 @@ final class NativeSeekCompletion: @unchecked Sendable {
         }
     }
 
+    var isFinished: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return completed
+    }
+
     func finish(_ landed: Bool) {
         let resume: CheckedContinuation<Bool, Never>?
         lock.lock()
@@ -37,5 +44,17 @@ final class NativeSeekCompletion: @unchecked Sendable {
         continuation = nil
         lock.unlock()
         resume?.resume(returning: landed)
+    }
+}
+
+final class NativeSeekOperation: @unchecked Sendable {
+    let id: Int
+    let item: AVPlayerItem?
+    let completion: NativeSeekCompletion
+
+    init(id: Int, item: AVPlayerItem?, completion: NativeSeekCompletion) {
+        self.id = id
+        self.item = item
+        self.completion = completion
     }
 }

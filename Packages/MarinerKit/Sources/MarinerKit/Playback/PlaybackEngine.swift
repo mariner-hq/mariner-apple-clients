@@ -42,7 +42,7 @@ public final class PlaybackEngine {
     @ObservationIgnored var source: PlaybackSource?
     @ObservationIgnored var reader: PlaybackHLSReader?
     @ObservationIgnored var sourceGeneration = 0
-    private var interrupted = false
+    var interrupted = false
     var didReachEnd = false
     var localPlaybackHold = false
     @ObservationIgnored var initialSeekInFlight = false
@@ -70,12 +70,23 @@ public final class PlaybackEngine {
     @ObservationIgnored var speculativeSeekSleep: @MainActor (Duration) async throws -> Void = {
         try await Task.sleep(for: $0)
     }
+    /// A completed speculative native seek must still show playback advancing
+    /// within this bound; otherwise the engine falls back once to a fresh
+    /// reader anchored at the target.
+    @ObservationIgnored var speculativeProgressTimeout: Duration = .seconds(2)
+    /// Injectable sleep seam for deterministic speculative progress checks.
+    @ObservationIgnored var speculativeProgressSleep: @MainActor (Duration) async throws -> Void = {
+        try await Task.sleep(for: $0)
+    }
     @ObservationIgnored var seekGeneration = 0
     @ObservationIgnored var activeNativeSeekToken: Int?
     @ObservationIgnored var seekLandingContentSeconds: Double?
     @ObservationIgnored var seekPreviousContentSeconds: Double?
     @ObservationIgnored var seekPlayerBeforeContentSeconds: Double?
     @ObservationIgnored var pendingSpeculativeSeek: SpeculativeSeekWaiter?
+    @ObservationIgnored var speculativePlaybackTarget: Double?
+    @ObservationIgnored var speculativePlaybackConfirmationTask: Task<Void, Never>?
+    @ObservationIgnored var speculativePlaybackConfirmationToken = 0
 
     /// Identity of the active source plus the restart generation that owns
     /// it. Operations that suspend must revalidate this lease before mutating
@@ -235,6 +246,7 @@ public final class PlaybackEngine {
     /// finish without clearing the replacement's state.
     func detach(endSession: Bool = true) -> Task<Void, Never>? {
         retirePendingSpeculativeSeek(.cancelled)
+        cancelSpeculativePlaybackConfirmation(clearTarget: true)
         sourceGeneration += 1
         seekGeneration &+= 1
         activeNativeSeekToken = nil
@@ -286,6 +298,7 @@ public final class PlaybackEngine {
     }
 
     private func resetForLoad(itemId: String) {
+        cancelSpeculativePlaybackConfirmation(clearTarget: true)
         cancelDirectFallback()
         didFallBackToHLS = false
         directFallbackUsed = false
@@ -449,6 +462,7 @@ public final class PlaybackEngine {
             clearSeekLandingFence()
         }
         position = contentSeconds
+        noteSpeculativePlaybackProgress(contentSeconds)
         if isBuffering { isBuffering = false }
         transition(.itemReady)
         onPresentationChanged?()
@@ -457,7 +471,7 @@ public final class PlaybackEngine {
 
     private func failPlayback(message: String?) {
         if beginDirectFallbackIfNeeded() { return }
-        cancelPendingSpeculativeSeek()
+        reconcileSpeculativeStateBeforeFailure()
         isPlaying = false
         isBuffering = false
         transition(.fail(message ?? strings.player.playbackFailed))
@@ -465,6 +479,8 @@ public final class PlaybackEngine {
 
     private func playbackEnded() async {
         guard !tornDown else { return }
+        retirePendingSpeculativeSeek(.cancelled)
+        cancelSpeculativePlaybackConfirmation(clearTarget: true)
         didReachEnd = true
         shouldPlayWhenReady = false
         isPlaying = false
@@ -519,10 +535,12 @@ public final class PlaybackEngine {
             onPresentationChanged?()
         }
         player.play()
+        scheduleSpeculativePlaybackConfirmationIfNeeded()
     }
 
     public func pause() {
         shouldPlayWhenReady = false
+        cancelSpeculativePlaybackConfirmation(clearTarget: false)
         player.pause()
     }
 
@@ -559,6 +577,7 @@ public final class PlaybackEngine {
     public func beginInterruption() {
         guard !tornDown, !interrupted else { return }
         interrupted = true
+        cancelSpeculativePlaybackConfirmation(clearTarget: false)
         player.pause()
         isPlaying = false
         onPresentationChanged?()
@@ -576,6 +595,7 @@ public final class PlaybackEngine {
         guard !localPlaybackHold else { return }
         if shouldPlayWhenReady, phase == .ready, player.hasItem {
             player.play()
+            scheduleSpeculativePlaybackConfirmationIfNeeded()
         }
     }
 
@@ -620,8 +640,10 @@ public final class PlaybackEngine {
         guard !interrupted, phase == .ready else { return }
         if play {
             player.play()
+            scheduleSpeculativePlaybackConfirmationIfNeeded()
             isPlaying = true
         } else {
+            cancelSpeculativePlaybackConfirmation(clearTarget: false)
             player.pause()
             isPlaying = false
         }
@@ -654,7 +676,7 @@ public final class PlaybackEngine {
     public func fail(_ error: Error) {
         guard !tornDown else { return }
         if error is CancellationError { return }
-        cancelPendingSpeculativeSeek()
+        reconcileSpeculativeStateBeforeFailure()
         if let mariner = error as? MarinerError, mariner.isUnauthorized {
             isPlaying = false
             isBuffering = false
@@ -669,7 +691,7 @@ public final class PlaybackEngine {
 
     public func fail(message: String) {
         guard !tornDown else { return }
-        cancelPendingSpeculativeSeek()
+        reconcileSpeculativeStateBeforeFailure()
         if beginDirectFallbackIfNeeded() { return }
         isPlaying = false
         isBuffering = false
@@ -677,7 +699,7 @@ public final class PlaybackEngine {
     }
 
     public func markAuthExpired() {
-        cancelPendingSpeculativeSeek()
+        reconcileSpeculativeStateBeforeFailure()
         transition(.authExpired)
     }
 

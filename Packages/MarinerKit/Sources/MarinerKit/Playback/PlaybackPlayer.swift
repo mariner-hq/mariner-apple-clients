@@ -35,6 +35,12 @@ public enum PlaybackSpeed: Sendable {
     }
 }
 
+public enum PlaybackSeekability: Equatable, Sendable {
+    case none
+    case nominal
+    case speculative
+}
+
 /// Injectable playback boundary so engines can be driven by a fake player in
 /// tests without loading real media.
 @MainActor
@@ -55,7 +61,7 @@ public protocol PlaybackPlayer: AnyObject {
     func seek(toSeconds seconds: Double) async
     func seekNow(toSeconds seconds: Double)
     func isPlayerTimeSeekable(_ seconds: Double) -> Bool
-    func isPlayerTimeSpeculativelySeekable(_ seconds: Double) -> Bool
+    func nativeSeekability(for seconds: Double) -> PlaybackSeekability
     func seekAndReportCompletion(toSeconds seconds: Double) async -> Bool
     func setVolume(_ volume: Float)
     func setPlaybackRate(_ rate: Double)
@@ -86,9 +92,11 @@ public extension PlaybackPlayer {
     /// previous native seek behavior.
     func isPlayerTimeSeekable(_ seconds: Double) -> Bool { true }
 
-    /// Existing conformers never classify a target as a speculative
-    /// loaded-only seek.
-    func isPlayerTimeSpeculativelySeekable(_ seconds: Double) -> Bool { false }
+    /// Legacy conformers map their existing nominal predicate into one
+    /// classification snapshot; they never report speculative seekability.
+    func nativeSeekability(for seconds: Double) -> PlaybackSeekability {
+        isPlayerTimeSeekable(seconds) ? .nominal : .none
+    }
 
     /// Existing conformers only report completion for their implicit success;
     /// AVPlaybackPlayer reports AVPlayer's finished flag.
@@ -121,6 +129,8 @@ public final class AVPlaybackPlayer: PlaybackPlayer {
     private var audioSelection = PlaybackAudioSelection.empty
     private var pendingAudioSelectionID: String?
     private var pendingAudioTimeout: Task<Void, Never>?
+    private var pendingSeekOperation: NativeSeekOperation?
+    private var nextSeekOperationID = 0
 
     private let includesFailureDetails: Bool
 
@@ -165,6 +175,7 @@ public final class AVPlaybackPlayer: PlaybackPlayer {
     }
 
     public func install(url: URL, headers: [String: String]) {
+        retirePendingSeekOperation()
         bridge.invalidate()
         player.pause()
         resetAudioSelection()
@@ -230,6 +241,7 @@ public final class AVPlaybackPlayer: PlaybackPlayer {
     }
 
     public func clearItem() {
+        retirePendingSeekOperation()
         bridge.invalidate()
         player.pause()
         resetAudioSelection()
@@ -268,53 +280,31 @@ public final class AVPlaybackPlayer: PlaybackPlayer {
         case none
         case nominal
         case speculative
+
+        var playbackSeekability: PlaybackSeekability {
+            switch self {
+            case .none: .none
+            case .nominal: .nominal
+            case .speculative: .speculative
+            }
+        }
     }
 
-    /// The engine consults this before planning an HLS native seek instead of
-    /// re-minting a fresh reader. Nominal targets stay on AVPlayer's seekable
-    /// ranges. Forward contiguous buffered ranges are speculative, bounded to
-    /// the live playback frontier, and the engine bounds their completion.
+    /// The public predicate stays nominal only: AVPlayer's advertised
+    /// seekable ranges. Speculative loaded-only targets are exposed separately
+    /// through `nativeSeekability(for:)` so one snapshot drives engine planning.
     /// Direct and offline assets keep their existing seekable behavior.
     public func isPlayerTimeSeekable(_ seconds: Double) -> Bool {
-        guard let item = player.currentItem else { return false }
+        nativeSeekability(for: seconds) == .nominal
+    }
+
+    public func nativeSeekability(for seconds: Double) -> PlaybackSeekability {
+        guard let item = player.currentItem else { return .none }
         return Self.nativeSeekability(
             seconds: seconds,
             seekableRanges: item.seekableTimeRanges,
             loadedRanges: item.loadedTimeRanges
-        ) != .none
-    }
-
-    public func isPlayerTimeSpeculativelySeekable(_ seconds: Double) -> Bool {
-        guard let item = player.currentItem else { return false }
-        return Self.nativeSeekability(
-            seconds: seconds,
-            seekableRanges: item.seekableTimeRanges,
-            loadedRanges: item.loadedTimeRanges
-        ) == .speculative
-    }
-
-    static func isSeekable(
-        seconds: Double,
-        seekableRanges: [NSValue],
-        loadedRanges: [NSValue]
-    ) -> Bool {
-        nativeSeekability(
-            seconds: seconds,
-            seekableRanges: seekableRanges,
-            loadedRanges: loadedRanges
-        ) != .none
-    }
-
-    static func isSpeculativelySeekable(
-        seconds: Double,
-        seekableRanges: [NSValue],
-        loadedRanges: [NSValue]
-    ) -> Bool {
-        nativeSeekability(
-            seconds: seconds,
-            seekableRanges: seekableRanges,
-            loadedRanges: loadedRanges
-        ) == .speculative
+        ).playbackSeekability
     }
 
     static func nativeSeekability(
@@ -328,7 +318,8 @@ public final class AVPlaybackPlayer: PlaybackPlayer {
         if seekable.contains(where: { contains(seconds, in: $0, upperTolerance: tolerance, tolerance: tolerance) }) {
             return .nominal
         }
-        guard let nominalUpper = seekable.map(\.end).max(), nominalUpper > tolerance else {
+        let positiveSeekable = seekable.filter { $0.end - $0.start > tolerance }
+        guard let nominalUpper = positiveSeekable.map(\.end).max(), nominalUpper > tolerance else {
             return .none
         }
         guard seconds > nominalUpper + tolerance else { return .none }
@@ -378,25 +369,75 @@ public final class AVPlaybackPlayer: PlaybackPlayer {
     public func seekAndReportCompletion(toSeconds seconds: Double) async -> Bool {
         guard seconds.isFinite, seconds >= 0, !Task.isCancelled else { return false }
         let time = CMTime(seconds: seconds, preferredTimescale: 600)
-        let completion = NativeSeekCompletion()
+        retirePendingSeekOperation()
+        nextSeekOperationID &+= 1
+        let operation = NativeSeekOperation(
+            id: nextSeekOperationID,
+            item: player.currentItem,
+            completion: NativeSeekCompletion()
+        )
+        pendingSeekOperation = operation
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
-                completion.install(continuation)
+                operation.completion.install(continuation)
                 guard !Task.isCancelled else {
-                    completion.finish(false)
+                    cancelOwnedPendingSeek(operation, cancelPendingSeeks: false)
                     return
                 }
                 player.seek(
                     to: time,
                     toleranceBefore: .zero,
                     toleranceAfter: .zero
-                ) { finished in
-                    completion.finish(finished)
+                ) { [weak self] finished in
+                    operation.completion.finish(finished)
+                    Task { @MainActor [weak self] in
+                        self?.clearPendingSeekOperation(operation)
+                    }
+                }
+                if Task.isCancelled {
+                    cancelOwnedPendingSeek(operation)
                 }
             }
         } onCancel: {
-            completion.finish(false)
+            Task { @MainActor [weak self] in
+                self?.cancelOwnedPendingSeek(operation)
+            }
         }
+    }
+
+    private func retirePendingSeekOperation() {
+        guard let pending = pendingSeekOperation else { return }
+        pendingSeekOperation = nil
+        if !pending.completion.isFinished,
+           let item = pending.item,
+           player.currentItem === item {
+            item.cancelPendingSeeks()
+        }
+        pending.completion.finish(false)
+    }
+
+    private func clearPendingSeekOperation(_ operation: NativeSeekOperation) {
+        if pendingSeekOperation === operation {
+            pendingSeekOperation = nil
+        }
+    }
+
+    private func cancelOwnedPendingSeek(
+        _ operation: NativeSeekOperation,
+        cancelPendingSeeks: Bool = true
+    ) {
+        guard pendingSeekOperation === operation else {
+            operation.completion.finish(false)
+            return
+        }
+        pendingSeekOperation = nil
+        if cancelPendingSeeks,
+           !operation.completion.isFinished,
+           let item = operation.item,
+           player.currentItem === item {
+            item.cancelPendingSeeks()
+        }
+        operation.completion.finish(false)
     }
 
     public func setVolume(_ volume: Float) {
