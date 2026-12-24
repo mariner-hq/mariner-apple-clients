@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import Testing
 @testable import MarinerKit
 
@@ -76,6 +77,19 @@ private actor RegressionDelayRecorder {
     }
 
     var delays: [Duration] { storage }
+}
+
+private final class RegressionCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage = 0
+
+    func increment() {
+        lock.withLock { storage += 1 }
+    }
+
+    var value: Int {
+        lock.withLock { storage }
+    }
 }
 
 private actor RegressionSleepGate {
@@ -401,6 +415,40 @@ struct LocalItemEnrichmentRegressionTests {
         #expect(failingStore.queuedRequestCount == 0)
     }
 
+    @Test("production default client and store allow exactly three HTTP attempts with recorded backoff")
+    func productionDefaultExactRetryAttempts() async throws {
+        let log = RequestLog()
+        let stub = StubSession { request in
+            log.append(request)
+            return MockURLProtocol.Stub(
+                status: 503,
+                json: #"{"code":"unavailable","message":"busy"}"#
+            )
+        }
+        defer { stub.invalidate() }
+        let client = MarinerClient(
+            baseURL: URL(string: "http://mariner.test:7797")!,
+            token: "token",
+            session: stub.session
+        )
+        #expect(client.retryPolicy == RetryPolicy())
+        let recorder = RegressionDelayRecorder()
+        let store = LocalItemEnrichmentStore(
+            namespace: nil,
+            sleep: { duration in await recorder.record(duration) }
+        )
+        defer { store.invalidate() }
+
+        let result = await store.demand(itemID: "m-default-retry", client: client)
+        #expect(result == nil)
+        let attempts = log.requests.filter { $0.url?.path == "/api/v1/items/m-default-retry" }.count
+        #expect(attempts == 3)
+        #expect(await recorder.delays == [.seconds(1), .seconds(2)])
+        #expect(store.activeRequestCount == 0)
+        #expect(store.queuedRequestCount == 0)
+        #expect(client.retryPolicy == RetryPolicy())
+    }
+
     @Test("cancelling visible demand during transient backoff stops its timer and retry")
     func transientBackoffCancellation() async throws {
         let log = RequestLog()
@@ -444,15 +492,139 @@ struct LocalItemEnrichmentRegressionTests {
         #expect(store.queuedRequestCount == 0)
     }
 
-    @Test("noncooperative canceled transports keep slots counted and actual concurrency bounded")
-    func noncooperativeCancellationKeepsActualConcurrencyBounded() async throws {
+    @Test("last waiter cancellation cancels cooperative HTTP transport promptly")
+    func cooperativeLastWaiterCancellation() async throws {
+        let log = RequestLog()
+        let stops = RegressionCounter()
+        let stub = StubSession { request in
+            log.append(request)
+            var response = MockURLProtocol.Stub(json: regressionItemJSON(id: "m-coop"))
+            response.beforeDelivery = {
+                try? await Task.sleep(for: .seconds(60))
+            }
+            response.onStop = { stops.increment() }
+            return response
+        }
+        defer { stub.invalidate() }
+        let client = regressionClient(stub)
+        let store = LocalItemEnrichmentStore()
+        defer { store.invalidate() }
+
+        let task = Task { await store.demand(itemID: "m-coop", client: client) }
+        try await regressionWaitUntil {
+            log.requests.contains { $0.url?.path == "/api/v1/items/m-coop" }
+        }
+        task.cancel()
+        let result = await task.value
+        #expect(result == nil)
+        try await regressionWaitUntil {
+            stops.value == 1 && store.activeRequestCount == 0
+        }
+        #expect(store.activeRequestCount == 0)
+        #expect(store.cachedItemCount == 0)
+        #expect(store.metadata(for: "m-coop") == nil)
+    }
+
+    @Test("cache invalidation cancels cooperative HTTP transport promptly")
+    func cacheInvalidationCancelsCooperativeHTTP() async throws {
+        let log = RequestLog()
+        let stops = RegressionCounter()
+        let stub = StubSession { request in
+            log.append(request)
+            var response = MockURLProtocol.Stub(json: regressionItemJSON(id: "m-invalidate"))
+            response.beforeDelivery = {
+                try? await Task.sleep(for: .seconds(60))
+            }
+            response.onStop = { stops.increment() }
+            return response
+        }
+        defer { stub.invalidate() }
+        let client = regressionClient(stub)
+        let store = LocalItemEnrichmentStore()
+        defer { store.invalidate() }
+
+        let task = Task { await store.demand(itemID: "m-invalidate", client: client) }
+        try await regressionWaitUntil {
+            log.requests.contains { $0.url?.path == "/api/v1/items/m-invalidate" }
+        }
+        let revision = store.demandRevision
+        store.invalidateCache(for: client)
+        let result = await task.value
+        #expect(result == nil)
+        try await regressionWaitUntil {
+            stops.value == 1 && store.activeRequestCount == 0
+        }
+        #expect(store.demandRevision > revision)
+        #expect(store.activeRequestCount == 0)
+        #expect(store.cachedItemCount == 0)
+        #expect(store.metadata(for: "m-invalidate") == nil)
+    }
+
+    @Test("session teardown cancels cooperative HTTP transport promptly")
+    func sessionTeardownCancelsCooperativeHTTP() async throws {
+        let log = RequestLog()
+        let stops = RegressionCounter()
+        let stub = StubSession { request in
+            let path = request.url?.path ?? ""
+            if path == "/api/v1/auth/logout" {
+                return MockURLProtocol.Stub(status: 204)
+            }
+            if path == "/api/v1/items/m-teardown" {
+                log.append(request)
+                var response = MockURLProtocol.Stub(json: regressionItemJSON(id: "m-teardown"))
+                response.beforeDelivery = {
+                    try? await Task.sleep(for: .seconds(60))
+                }
+                response.onStop = { stops.increment() }
+                return response
+            }
+            return MockURLProtocol.Stub(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+        }
+        defer { stub.invalidate() }
+        let user = User(
+            id: "u1",
+            username: "viewer",
+            isAdmin: false,
+            profile: UserProfile(id: "p1", displayName: "Viewer", kind: "standard")
+        )
+        let persistence = InMemorySessionPersistence(
+            initial: PersistedSession(
+                serverURL: URL(string: "http://mariner.test:7797")!,
+                token: "token",
+                deviceToken: nil,
+                user: user
+            )
+        )
+        let sessionStore = SessionStore(persistence: persistence, session: stub.session)
+        let active = try #require(sessionStore.currentSession)
+        let enrichment = try #require(sessionStore.itemEnrichment)
+
+        let task = Task { await enrichment.demand(itemID: "m-teardown", client: active.client) }
+        try await regressionWaitUntil {
+            log.requests.contains { $0.url?.path == "/api/v1/items/m-teardown" }
+        }
+        sessionStore.signOut()
+        let result = await task.value
+        #expect(result == nil)
+        try await regressionWaitUntil {
+            stops.value == 1 && enrichment.activeRequestCount == 0
+        }
+        #expect(enrichment.isInvalidated)
+        #expect(enrichment.activeRequestCount == 0)
+        #expect(enrichment.cachedItemCount == 0)
+    }
+
+    @Test("URLProtocol handler ignoring stopLoading does not keep canceled client transport live")
+    func lingeringHandlerDoesNotBlockCanceledTransport() async throws {
         let gate = NoncooperativeGate()
+        let stops = RegressionCounter()
         let log = RequestLog()
         let stub = StubSession { request in
             log.append(request)
             let id = request.url?.lastPathComponent ?? "unknown"
             var response = MockURLProtocol.Stub(json: regressionItemJSON(id: id))
             response.beforeDelivery = { await gate.wait(id) }
+            response.onStop = { stops.increment() }
             return response
         }
         defer { stub.invalidate() }
@@ -469,6 +641,53 @@ struct LocalItemEnrichmentRegressionTests {
 
         tasks[0].cancel()
         _ = await tasks[0].value
+        try await regressionWaitUntil {
+            let started = await gate.startedIDs
+            return stops.value == 1 && started.contains("m-queued")
+        }
+        #expect(store.activeRequestCount == LocalItemEnrichmentStore.maxConcurrentFetches)
+        #expect(store.queuedRequestCount == 0)
+        #expect(await gate.startedCount == 4)
+
+        await gate.releaseAll()
+        for task in tasks.dropFirst() { _ = await task.value }
+        _ = await queued.value
+        #expect(store.metadata(for: "m-1") == nil)
+        #expect(store.metadata(for: "m-queued")?.id == "m-queued")
+        #expect(store.activeRequestCount == 0)
+    }
+
+    @Test("real noncooperative fetch operations stay counted and bounded until fetch exits")
+    func noncooperativeFetchOperationsStayBounded() async throws {
+        let gate = NoncooperativeGate()
+        let stub = StubSession { _ in
+            Issue.record("Injected fetch must not use the network")
+            return MockURLProtocol.Stub(status: 500)
+        }
+        defer { stub.invalidate() }
+        let client = regressionClient(stub)
+        let cancels = RegressionCounter()
+        let fetcher: @Sendable (String, MarinerClient) async -> LocalItemEnrichmentStore.FetchOutcome = { id, _ in
+            await withTaskCancellationHandler {
+                await gate.wait(id)
+            } onCancel: {
+                cancels.increment()
+            }
+            return .success(LocalItemMetadata(id: id, title: id))
+        }
+        let store = LocalItemEnrichmentStore(namespace: nil, fetch: fetcher)
+        defer { store.invalidate() }
+        let ids = ["m-1", "m-2", "m-3"]
+        let tasks = ids.map { id in
+            Task { await store.demand(itemID: id, client: client) }
+        }
+        try await regressionWaitUntil { await gate.startedCount == 3 }
+        let queued = Task { await store.demand(itemID: "m-queued", client: client) }
+        try await regressionWaitUntil { store.queuedRequestCount == 1 }
+
+        tasks[0].cancel()
+        _ = await tasks[0].value
+        try await regressionWaitUntil { cancels.value == 1 }
         try await Task.sleep(for: .milliseconds(120))
         #expect(await gate.startedCount == 3)
         #expect(await gate.maxActiveCount <= LocalItemEnrichmentStore.maxConcurrentFetches)
@@ -596,6 +815,35 @@ struct SessionAccessInvalidationTests {
         #expect(session.updateProfile(updated, for: active.client))
         #expect(session.currentSession?.user.profile.kind == "kid")
         #expect(enrichment.cachedItemCount == 0)
+        #expect(home.localItemMetadata(for: "m1") == nil)
+    }
+
+    @Test("Home local metadata reads observable revision through withObservationTracking")
+    func homeLocalItemMetadataObservation() async throws {
+        let stub = StubSession { _ in
+            MockURLProtocol.Stub(
+                json: #"{"libraries":[],"featured":[],"continue_watching":[],"up_next":[],"favorites":[{"id":"m1","library_id":"movies","title":"Observed","favorited":true}],"recently_added":[]}"#
+            )
+        }
+        defer { stub.invalidate() }
+        let client = MarinerClient(
+            baseURL: URL(string: "http://mariner.test:7797")!,
+            token: "token",
+            session: stub.session,
+            retryPolicy: .none
+        )
+        let home = HomeStore()
+        await home.load(client: client)
+        #expect(home.localItemMetadata(for: "m1")?.displayTitle == "Observed")
+        let changes = RegressionCounter()
+        withObservationTracking {
+            _ = home.localItemMetadata(for: "m1")
+        } onChange: {
+            changes.increment()
+        }
+        #expect(changes.value == 0)
+        home.invalidateLocalItemMetadata()
+        #expect(changes.value == 1)
         #expect(home.localItemMetadata(for: "m1") == nil)
     }
 

@@ -81,6 +81,7 @@ public final class LocalItemEnrichmentStore {
     @ObservationIgnored private var generation: UInt64 = 0
     @ObservationIgnored private let policy: Policy
     @ObservationIgnored private let sleep: @Sendable (Duration) async throws -> Void
+    @ObservationIgnored private let fetchOverride: (@Sendable (String, MarinerClient) async -> FetchOutcome)?
     @ObservationIgnored private var fallbackSuppressedAll = false
     @ObservationIgnored private var staleIDs: Set<String> = []
     @ObservationIgnored private var accessOrder: [String] = []
@@ -92,7 +93,7 @@ public final class LocalItemEnrichmentStore {
     @ObservationIgnored private var negativeExpiryTasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var staleExpiryTasks: [String: Task<Void, Never>] = [:]
 
-    private enum FetchOutcome: Sendable {
+    enum FetchOutcome: Sendable {
         case success(LocalItemMetadata)
         case unavailable
         case invalidIdentity
@@ -147,11 +148,13 @@ public final class LocalItemEnrichmentStore {
         policy: Policy = .standard,
         sleep: @escaping @Sendable (Duration) async throws -> Void = {
             try await Task.sleep(for: $0)
-        }
+        },
+        fetch: (@Sendable (String, MarinerClient) async -> FetchOutcome)? = nil
     ) {
         self.namespace = namespace
         self.policy = policy
         self.sleep = sleep
+        self.fetchOverride = fetch
     }
 
     isolated deinit {
@@ -205,7 +208,10 @@ public final class LocalItemEnrichmentStore {
         if let existing = jobs[itemID] {
             job = existing
         } else {
-            let created = EnrichmentJob(id: itemID, client: client)
+            let lookupClient = fetchOverride == nil
+                ? client.withRetryPolicy(.none)
+                : client
+            let created = EnrichmentJob(id: itemID, client: lookupClient)
             jobs[itemID] = created
             job = created
             if running.count < Self.maxConcurrentFetches {
@@ -322,9 +328,10 @@ public final class LocalItemEnrichmentStore {
             let waiters = Array(job.waiters.values)
             job.waiters.removeAll()
             for waiter in waiters { waiter.resume(nil) }
-            // A noncooperative transport may keep running after the job is
-            // canceled. Leave its `running` token until `finish` observes the
-            // transport exit so the actual concurrency window stays bounded.
+            job.task?.cancel()
+            // A noncooperative fetch may keep running after cancellation.
+            // Leave its `running` token until `finish` observes the fetch exit
+            // so the actual concurrency window stays bounded.
             job.task = nil
         }
         cancelAllTimers()
@@ -343,11 +350,17 @@ public final class LocalItemEnrichmentStore {
         let itemID = job.id
         let generation = self.generation
         let namespace = self.namespace
+        let fetchOverride = self.fetchOverride
         job.attempts += 1
         job.token = token
         job.retryToken = nil
         let task = Task { @MainActor [weak self] in
-            let outcome = await Self.fetch(itemID: itemID, client: client)
+            let outcome: FetchOutcome
+            if let fetchOverride {
+                outcome = await fetchOverride(itemID, client)
+            } else {
+                outcome = await Self.fetch(itemID: itemID, client: client)
+            }
             self?.finish(
                 job: job,
                 token: token,
@@ -521,11 +534,12 @@ public final class LocalItemEnrichmentStore {
         job.retryTask?.cancel()
         job.retryTask = nil
         job.retryToken = nil
-        if job.task != nil {
+        if let task = job.task {
+            task.cancel()
             job.task = nil
-            // Keep the transport token in `running` until `finish` runs. A
-            // noncooperative handler can outlive cancellation, so its slot is
-            // not reused until the transport actually exits.
+            // Keep the fetch token in `running` until `finish` runs. A
+            // noncooperative fetch operation can outlive cancellation, so its
+            // slot is not reused until that operation actually exits.
         } else {
             queue.removeAll { $0 === job }
             pump()

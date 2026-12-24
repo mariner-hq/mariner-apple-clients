@@ -19,7 +19,7 @@ public struct MarinerClient: Sendable {
 
     public let baseURL: URL
     /// Opaque identity shared by value copies, rotated on authentication.
-    public let cacheNamespace = UUID()
+    public let cacheNamespace: UUID
     let scope: ServerScope?
     public let token: String?
     public let deviceToken: String?
@@ -86,10 +86,12 @@ public struct MarinerClient: Sendable {
         acceptLanguage: String = Locale.preferredLanguages.joined(separator: ", "),
         retryPolicy: RetryPolicy = RetryPolicy(),
         responseTemporaryDirectory: URL,
-        legacyDecodeGate: MarinerLegacyDecodeGate = MarinerLegacyDecodeGate.shared
+        legacyDecodeGate: MarinerLegacyDecodeGate = MarinerLegacyDecodeGate.shared,
+        cacheNamespace: UUID = UUID()
     ) {
         let scope = ServerScope(baseURL)
         self.baseURL = baseURL
+        self.cacheNamespace = cacheNamespace
         self.scope = scope
         self.token = token
         self.deviceToken = deviceToken
@@ -103,6 +105,24 @@ public struct MarinerClient: Sendable {
             configuration: session.configuration,
             scope: scope,
             temporaryDirectory: responseTemporaryDirectory
+        )
+    }
+
+    /// A copy with one call site's retry policy while preserving the account
+    /// namespace and transport configuration. Callers that own their own
+    /// bounded retry schedule use this to avoid nested GET retries.
+    func withRetryPolicy(_ retryPolicy: RetryPolicy) -> MarinerClient {
+        MarinerClient(
+            baseURL: baseURL,
+            token: token,
+            deviceToken: deviceToken,
+            session: session,
+            userAgent: userAgent,
+            acceptLanguage: acceptLanguage,
+            retryPolicy: retryPolicy,
+            responseTemporaryDirectory: responseTemporaryDirectory,
+            legacyDecodeGate: legacyDecodeGate,
+            cacheNamespace: cacheNamespace
         )
     }
 

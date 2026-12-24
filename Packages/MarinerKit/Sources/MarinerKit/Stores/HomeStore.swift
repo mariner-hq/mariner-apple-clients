@@ -44,6 +44,7 @@ public final class HomeStore {
 
     public private(set) var state: State = .idle
     public private(set) var feedRevision: UInt64 = 0
+    private var localItemMetadataRevision: UInt64 = 0
     @ObservationIgnored private var localItemIndex: [String: LocalItemMetadata] = [:]
     @ObservationIgnored private var localItemGeneration: UInt64 = 0
     @ObservationIgnored private var loadedNamespace: UUID?
@@ -51,7 +52,10 @@ public final class HomeStore {
     private var resumePreference: HomeResumePreference?
 
     /// O(1) exact-ID metadata from the current loaded video feed revision.
+    /// Reads an observable revision so invalidation invalidates observation
+    /// even though the index itself is kept outside observation tracking.
     public func localItemMetadata(for itemID: String) -> LocalItemMetadata? {
+        _ = localItemMetadataRevision
         guard case .loaded = state, !itemID.isEmpty else { return nil }
         return localItemIndex[itemID].flatMap { $0.id == itemID ? $0 : nil }
     }
@@ -61,6 +65,7 @@ public final class HomeStore {
     /// intact for retry/error presentation.
     public func invalidateLocalItemMetadata() {
         localItemGeneration &+= 1
+        localItemMetadataRevision &+= 1
         localItemIndex.removeAll()
     }
 
@@ -141,6 +146,7 @@ public final class HomeStore {
             } else {
                 localItemIndex.removeAll()
             }
+            localItemMetadataRevision &+= 1
             state = .loaded(feed)
             feedRevision &+= 1
             refreshError = nil

@@ -11,6 +11,7 @@ final class MockURLProtocol: URLProtocol {
         let body: Data
         let chunkSize: Int?
         var beforeDelivery: (@Sendable () async -> Void)?
+        var onStop: (@Sendable () -> Void)?
 
         init(
             status: Int = 200,
@@ -78,6 +79,7 @@ final class MockURLProtocol: URLProtocol {
     }
 
     private var delivery: Task<Void, Never>?
+    private var stopHandler: (@Sendable () -> Void)?
 
     fileprivate static func register(_ handler: @escaping Handler, for token: String) {
         registry.register(handler, for: token)
@@ -104,6 +106,7 @@ final class MockURLProtocol: URLProtocol {
             var handlerRequest = request
             handlerRequest.setValue(nil, forHTTPHeaderField: Self.sessionHeader)
             let stub = try handler(handlerRequest)
+            stopHandler = stub.onStop
             if let beforeDelivery = stub.beforeDelivery {
                 let pending = PendingResponse(self)
                 delivery = Task {
@@ -141,6 +144,9 @@ final class MockURLProtocol: URLProtocol {
     }
 
     override func stopLoading() {
+        let handler = stopHandler
+        stopHandler = nil
+        handler?()
         delivery?.cancel()
     }
 }

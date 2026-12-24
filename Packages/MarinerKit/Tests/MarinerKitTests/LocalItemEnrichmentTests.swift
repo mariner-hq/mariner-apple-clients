@@ -297,7 +297,7 @@ struct LocalItemEnrichmentStoreTests {
         #expect(log.requests.count == 2)
     }
 
-    @Test("canceling the last waiter keeps its transport counted until it exits")
+    @Test("canceling the last waiter cancels its HTTP request and pumps queued demand")
     func cancellationKeepsTransportCountedUntilExit() async throws {
         let gate = EnrichmentGate()
         let log = RequestLog()
@@ -322,16 +322,10 @@ struct LocalItemEnrichmentStoreTests {
 
         tasks[0].cancel()
         _ = await tasks[0].value
-        try await Task.sleep(for: .milliseconds(80))
-        #expect(await gate.startedIDs.count == 3)
-        #expect(store.queuedRequestCount == 1)
-        #expect(store.activeRequestCount == LocalItemEnrichmentStore.maxConcurrentFetches)
-
-        await gate.release("m-1")
         try await enrichmentWaitUntil { await gate.startedIDs.contains("m-queued") }
         #expect(log.requests.count == 4)
         #expect(store.queuedRequestCount == 0)
-        #expect(await gate.maxActiveCount <= LocalItemEnrichmentStore.maxConcurrentFetches)
+        #expect(store.activeRequestCount == LocalItemEnrichmentStore.maxConcurrentFetches)
 
         await gate.releaseAll()
         for task in tasks.dropFirst() { _ = await task.value }
