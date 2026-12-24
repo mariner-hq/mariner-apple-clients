@@ -4273,8 +4273,14 @@ def _display_path(path):
     return relative
 
 
+def _result_bundle_path(run_evidence_dir, lane, journey):
+    # Xcode can prune earlier invocations from DerivedData/Logs/Test before
+    # final validation. Keep every bundle with the run that produced it.
+    return run_evidence_dir / "results" / f"lane-{lane['lane']}-{journey}.xcresult"
+
+
 def _append_missing_journey_records(lanes, partition_id, run_evidence_dir,
-                                    derived_data, run_id, message, cancelled):
+                                    message, cancelled):
     """Backfill failed or early-exit journey records before evidence is written."""
     text = (message or "").strip()
     for lane in lanes:
@@ -4310,12 +4316,7 @@ def _append_missing_journey_records(lanes, partition_id, run_evidence_dir,
                     "sha256": hashlib.sha256(data).hexdigest(),
                     "bytes": 0,
                 }
-            bundle_path = (
-                Path(derived_data)
-                / "Logs"
-                / "Test"
-                / f"ui-{run_id}-lane{lane['lane']}-{journey}.xcresult"
-            )
+            bundle_path = _result_bundle_path(run_evidence_dir, lane, journey)
             lane["records"].append({
                 "journey": journey,
                 "test_identifier": f"MarinerUITests/SessionUITests/{journey}",
@@ -4850,7 +4851,6 @@ def _run_body(cancel_event, stop_event, signal_received):
                 unresolved.extend(results[index][1])
         return unresolved
 
-    derived_data = ".build/DerivedDataUI"
     evidence = None
     xcresult_validation_seconds = 0.0
 
@@ -5051,9 +5051,8 @@ def _run_body(cancel_event, stop_event, signal_received):
             ]
 
         def result_bundle_for(lane, journey):
-            base = Path(derived_data) / "Logs" / "Test"
-            base.mkdir(parents=True, exist_ok=True)
-            path = base / f"ui-{run_id}-lane{lane['lane']}-{journey}.xcresult"
+            path = _result_bundle_path(run_evidence_dir, lane, journey)
+            path.parent.mkdir(parents=True, exist_ok=True)
             if path.exists():
                 raise RuntimeError(f"Result bundle path already exists: {path}")
             return path
@@ -5668,8 +5667,6 @@ def _run_body(cancel_event, stop_event, signal_received):
             lanes,
             partition_config["id"] if partition_config is not None else None,
             run_evidence_dir,
-            derived_data,
-            run_id,
             "; ".join(failure_messages),
             cancelled_run,
         )

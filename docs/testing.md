@@ -594,7 +594,8 @@ Live Lobby, Join Live Confirmation, Join Live Error, Party Live Member, Party
 Membership Lost, Party Ended, Party Home Lobby Spotlight, Party Ready Gate,
 Party Everyone Ready, Party Started Live. Inspect
 `.build/verify-logs/ui-test-xcodebuild.log` and the result bundle under
-`.build/DerivedDataUI/Logs/Test/` for failures and attachments. Export
+`.build/verify-logs/ui-evidence/<run-id>/results/` for failures and attachments.
+This keeps every journey outside Xcode's rotating test logs. Export
 attachments from a result bundle with
 `xcrun xcresulttool export attachments --path <bundle.xcresult> --output-path <directory>`.
 It opens a recent title directly from Libraries and navigates from a real

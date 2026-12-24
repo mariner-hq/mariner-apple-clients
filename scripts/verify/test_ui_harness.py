@@ -2669,6 +2669,8 @@ class LaneIsolationTests(unittest.TestCase):
                 )
                 bundle = Path(invocation["bundle_path"])
                 self.assertTrue(bundle.is_dir())
+                self.assertEqual(bundle.parent.name, "results")
+                self.assertEqual(bundle.parents[2], Path(temp) / "evidence")
                 self.assertNotIn(str(bundle), bundles)
                 bundles.add(str(bundle))
             self.assertEqual(len(fixture_ports), 2)

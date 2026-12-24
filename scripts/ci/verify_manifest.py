@@ -42,7 +42,7 @@ RESULT_BUNDLE_PATTERNS = {
     "ios-test": (".build/DerivedDataTests/Logs/Test/*.xcresult",),
     "macos-test": (".build/DerivedDataMacTests/Logs/Test/*.xcresult",),
     "unsigned-archive": (".build/release/unsigned-*/archive.xcresult",),
-    "ui-test": (".build/DerivedDataUI/Logs/Test/*.xcresult",),
+    "ui-test": (".build/verify-logs/ui-evidence/*/results/*.xcresult",),
 }
 
 LANE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")

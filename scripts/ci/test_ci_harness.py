@@ -117,9 +117,9 @@ def ui_script(partitions, enumerated):
         "esac\n"
         "partitions_file=\"${MARINER_UI_PARTITIONS_FILE:?}\"\n"
         "test -f \"$partitions_file\"\n"
-        "mkdir -p .build/DerivedDataUI/Logs/Test/Fake.xcresult\n"
+        "mkdir -p .build/verify-logs/ui-evidence/run/results/Fake.xcresult\n"
         "printf '%s\\n' \"$partitions_file\" > .build/ui-partitions-file-env\n"
-        "printf 'bundle\\n' > .build/DerivedDataUI/Logs/Test/Fake.xcresult/Info.plist\n"
+        "printf 'bundle\\n' > .build/verify-logs/ui-evidence/run/results/Fake.xcresult/Info.plist\n"
         "report=\"${MARINER_UI_PARTITION_REPORT:?}\"\n"
         "tmp=\"${report}.tmp\"\n"
         f"printf '{{\"schema\":1,\"partition\":\"%s\",\"selected\":%s,\"executed\":%s,\"passed\":%s,\"enumerated\":{json.dumps(enumerated)},\"full_union_verified\":true}}\\n' \"$MARINER_UI_PARTITION\" \"$selected\" \"$selected\" \"$selected\" > \"$tmp\"\n"
@@ -595,7 +595,7 @@ class RunLaneTests(FixtureMixin, unittest.TestCase):
         self.assertEqual(evidence["journeys"], ["testBeta", "testGamma"])
         self.assertEqual(
             evidence["result_bundles"],
-            [".build/DerivedDataUI/Logs/Test/Fake.xcresult"],
+            [".build/verify-logs/ui-evidence/run/results/Fake.xcresult"],
         )
         report_path = self.root / evidence["ui_report"]["path"]
         self.assertTrue(report_path.is_file())
@@ -611,8 +611,8 @@ class RunLaneTests(FixtureMixin, unittest.TestCase):
         write_executable(
             self.root / "scripts/verify/ui-test.sh",
             "#!/usr/bin/env bash\nset -euo pipefail\n"
-            "mkdir -p .build/DerivedDataUI/Logs/Test/Fake.xcresult\n"
-            "printf x > .build/DerivedDataUI/Logs/Test/Fake.xcresult/Info.plist\n"
+            "mkdir -p .build/verify-logs/ui-evidence/run/results/Fake.xcresult\n"
+            "printf x > .build/verify-logs/ui-evidence/run/results/Fake.xcresult/Info.plist\n"
             "printf '%s\\n' '{\"schema\":1,\"partition\":\"ui-01\",\"selected\":[\"testAlpha\"],\"executed\":[\"testAlpha\"],\"passed\":[\"testAlpha\"],\"enumerated\":[\"testAlpha\",\"testBeta\",\"testGamma\"],\"full_union_verified\":false}' > \"$MARINER_UI_PARTITION_REPORT\"\n",
         )
         result, output, _env = self.run_fixture_lane("ui-01")
@@ -1737,6 +1737,7 @@ class WorkflowInvariantTests(unittest.TestCase):
         )
         self.assertIn("path: ${{ matrix.diagnostics_path }}", self.workflow)
         self.assertIn("            .build/verify-logs/\n", self.workflow)
+        self.assertIn("            !.build/verify-logs/ui-evidence/*/results/**\n", self.workflow)
         verify_job = self.workflow.split("\n  verify:\n", 1)[1]
         self.assertIn(
             "pattern: verify-evidence-${{ github.run_id }}-${{ github.run_attempt }}-*",
