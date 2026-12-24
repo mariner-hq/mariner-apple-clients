@@ -1,5 +1,4 @@
 import Foundation
-import UIKit
 import XCTest
 
 private final class FixtureControlResult: @unchecked Sendable {
@@ -1128,7 +1127,10 @@ final class SessionUITests: XCTestCase {
         reveal(value1, in: app)
         value1.tap()
         value1.typeText("150")
-        waitUntil { (value1.value as? String) == "150" }
+        XCTAssertEqual(value1.value as? String, "150")
+        // Let the 300ms preview debounce run so a regression that sends the
+        // out-of-range value reaches the fixture and fails its range check.
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
         XCTAssertTrue(text(containing: "5 titles match", in: app).exists)
         value1.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 3))
         value1.typeText("90")
@@ -2209,7 +2211,9 @@ final class SessionUITests: XCTestCase {
     private func waitForStableHittable(
         _ element: XCUIElement,
         stableFor: TimeInterval = 0.3,
-        timeout: TimeInterval = 5
+        timeout: TimeInterval = 5,
+        file: StaticString = #filePath,
+        line: UInt = #line
     ) -> Bool {
         let clock = ContinuousClock()
         let deadline = clock.now + .seconds(timeout)
@@ -2241,7 +2245,8 @@ final class SessionUITests: XCTestCase {
             }
             pumpRunLoop()
         }
-        return element.isHittable
+        XCTFail("Element did not reach a stable hittable frame in time: \(element)", file: file, line: line)
+        return false
     }
 
     private func tapTab(
@@ -2699,12 +2704,7 @@ final class SessionUITests: XCTestCase {
 
     private func tabButtons(_ app: XCUIApplication) -> XCUIElementQuery {
         // iPad exposes its floating tab items outside the phone's tab bar.
-        // Device idiom is stable for the run, so no tab bar snapshot is paid
-        // on every lookup and no query handle survives relaunch, rotation or
-        // app replacement.
-        UIDevice.current.userInterfaceIdiom == .pad
-            ? app.descendants(matching: .any)
-            : app.tabBars.buttons
+        app.tabBars.firstMatch.exists ? app.tabBars.buttons : app.descendants(matching: .any)
     }
 
     private func ensureSelected(
@@ -2761,8 +2761,7 @@ final class SessionUITests: XCTestCase {
                 // The sheet can report hittable while its presentation
                 // animation is still moving; wait for a stable frame so the
                 // tap lands instead of being swallowed.
-                _ = waitForStableHittable(notNow, stableFor: 0.3, timeout: 2)
-                guard notNow.isHittable else { continue }
+                guard waitForStableHittable(notNow, stableFor: 0.3, timeout: 2) else { return }
                 notNow.tap()
             } else {
                 notNow.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
