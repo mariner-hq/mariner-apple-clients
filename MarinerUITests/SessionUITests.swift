@@ -2786,7 +2786,9 @@ final class SessionUITests: XCTestCase {
     ) {
         let offer = app.buttons["Fill Strong Password"]
         if waitUntilExists(offer, timeout: 3) {
-            app.buttons["Close"].firstMatch.tap()
+            let close = app.buttons["Close"].firstMatch
+            guard waitForStableHittable(close, file: file, line: line) else { return }
+            close.tap()
             XCTAssertTrue(waitUntilGone(offer, timeout: 5), file: file, line: line)
         }
     }

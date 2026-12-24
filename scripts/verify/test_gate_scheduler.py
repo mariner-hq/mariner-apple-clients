@@ -2219,8 +2219,8 @@ os._exit(0)
             self.root,
             "guards",
             pre_extra=(
-                f'echo started > "{started}"; '
-                f"echo $$ > \"{child_pid_file}\""
+                f'echo $$ > "{child_pid_file}" && '
+                f'echo started > "{started}"'
             ),
             extra=(
                 f'while [ ! -f "{release}" ]; do sleep 0.1; done'
