@@ -1357,6 +1357,9 @@ final class SessionUITests: XCTestCase {
         reveal(identityPlay, in: app, maxSwipes: 6)
         try markFixturePhase("local_resume")
         identityPlay.tap()
+        let identityPause = app.buttons["Pause"]
+        XCTAssertTrue(identityPause.waitForExistence(timeout: 15), "\(identityPause)")
+        requireElement(app.staticTexts["Interstellar"])
         let identityClose = app.buttons["Close player"]
         XCTAssertTrue(identityClose.waitForExistence(timeout: 15), "\(identityClose)")
         identityClose.tap()
