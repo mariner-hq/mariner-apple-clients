@@ -321,12 +321,23 @@ class PolicyAndEnvironmentTests(unittest.TestCase):
         for name in ("ios-test", "ui-test"):
             self.assertIn("macos-test", specs[name].conflicts_with)
         self.assertIn("ui-test", specs["macos-test"].conflicts_with)
-        for name in gate_scheduler.GATE_NAMES:
-            if name != "ui-test":
-                self.assertLessEqual(
-                    specs["ui-test"].priority, specs[name].priority, name
+        for kit_gate in ("kit-test", "coverage"):
+            for simulator_gate in ("ui-test", "ios-test"):
+                self.assertIn(
+                    simulator_gate, specs[kit_gate].conflicts_with, kit_gate
                 )
-        self.assertEqual(specs["ui-test"].priority, 0)
+                self.assertIn(
+                    kit_gate, specs[simulator_gate].conflicts_with, simulator_gate
+                )
+        self.assertLess(specs["kit-test"].priority, specs["coverage"].priority)
+        self.assertLess(specs["coverage"].priority, specs["ui-test"].priority)
+        for name in gate_scheduler.GATE_NAMES:
+            if name in ("ui-test", "kit-test", "coverage"):
+                continue
+            self.assertLessEqual(
+                specs["ui-test"].priority, specs[name].priority, name
+            )
+        self.assertEqual(specs["ui-test"].priority, 2)
 
     def test_build_default_policy_uses_injected_hardware(self):
         policy = gate_scheduler.build_default_policy(FAKE_HARDWARE)
@@ -425,6 +436,18 @@ class PolicyAndEnvironmentTests(unittest.TestCase):
                 log_path=Path("/tmp") / f"{name}.log",
             )
 
+        for kit_gate in ("kit-test", "coverage"):
+            for simulator_gate in ("ui-test", "ios-test"):
+                self.assertFalse(
+                    gate_scheduler.can_start(
+                        task(kit_gate), [task(simulator_gate)], effective, None
+                    )
+                )
+                self.assertFalse(
+                    gate_scheduler.can_start(
+                        task(simulator_gate), [task(kit_gate)], effective, None
+                    )
+                )
         ui_guards = [task("ui-test"), task("guards")]
         self.assertTrue(
             gate_scheduler.can_start(task("ios-build"), ui_guards, effective, None)
@@ -1660,17 +1683,6 @@ class SchedulerIntegrationTests(unittest.TestCase):
             )
         )
         manifest = read_manifest(self.root)
-        offsets = {
-            gate["name"]: gate["started_offset_seconds"]
-            for gate in manifest["gates"]
-        }
-        for name in gate_scheduler.GATE_NAMES:
-            if name != "ui-test":
-                self.assertLessEqual(offsets["ui-test"], offsets[name], name)
-        self.assertLess(
-            max(intervals["ui-test"][0], intervals["guards"][0]),
-            min(intervals["ui-test"][1], intervals["guards"][1]),
-        )
 
         def disjoint(left, right):
             a_start, a_end = intervals[left]
@@ -1681,10 +1693,19 @@ class SchedulerIntegrationTests(unittest.TestCase):
             )
 
         disjoint("kit-test", "coverage")
+        for kit_gate in ("kit-test", "coverage"):
+            for simulator_gate in ("ui-test", "ios-test"):
+                disjoint(kit_gate, simulator_gate)
         disjoint("ios-build", "ios-test")
         disjoint("macos-build", "macos-test")
         disjoint("macos-test", "ios-test")
         disjoint("macos-test", "ui-test")
+        self.assertLessEqual(
+            intervals["kit-test"][1], intervals["coverage"][0] + 0.005
+        )
+        self.assertLessEqual(
+            intervals["coverage"][1], intervals["ui-test"][0] + 0.005
+        )
         self.assertGreaterEqual(manifest["concurrency"]["peak_running_gates"], 2)
         self.assertGreater(
             manifest["timing"]["sum_gate_seconds"],
@@ -1718,7 +1739,7 @@ class SchedulerIntegrationTests(unittest.TestCase):
         self.assertEqual(manifest["concurrency"]["peak_running_gates"], 2)
 
     def test_serial_fallback_preserves_selection_order_without_overlap(self):
-        selection = ("ios-build", "guards", "kit-test", "coverage")
+        selection = ("ui-test", "ios-build", "guards", "kit-test", "coverage")
         for name in selection:
             write_gate(self.root, name, sleep=0.06, events=True)
         for options in ({"serial": True}, {"jobs": 1}):

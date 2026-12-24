@@ -106,15 +106,17 @@ class GateSpec:
 
 
 # Per-build-gate locks and shared-plan pairing follow the build lane contract.
-# Kit scratch roots are separate, but the historical Kit lock stays until
-# runtime qualification proves concurrent SwiftPM runs safe.
+# Kit scratch roots are separate, but kit_swiftpm serializes the fast SwiftPM
+# phases and both conflict with simulator gates ui-test and ios-test after
+# full two-lane runs showed host contention failures. Kit phases get earlier
+# parallel priority so they finish before ui-test starts.
 DEFAULT_GATE_SPECS: Tuple[GateSpec, ...] = (
     GateSpec(
         name="ui-test",
-        priority=0,
+        priority=2,
         cpu=UI_CPU_PER_LANE * DEFAULT_UI_LANES,
         memory_mb=UI_MEMORY_MB_PER_LANE * DEFAULT_UI_LANES,
-        conflicts_with=("macos-test",),
+        conflicts_with=("macos-test", "kit-test", "coverage"),
         cache_paths=(".build/DerivedDataUI",),
     ),
     GateSpec(
@@ -131,18 +133,20 @@ DEFAULT_GATE_SPECS: Tuple[GateSpec, ...] = (
     ),
     GateSpec(
         name="kit-test",
-        priority=30,
+        priority=0,
         cpu=2,
         memory_mb=2048,
         locks=("kit_swiftpm",),
+        conflicts_with=("ui-test", "ios-test"),
         cache_paths=(".build/swiftpm/kit-test",),
     ),
     GateSpec(
         name="coverage",
-        priority=31,
+        priority=1,
         cpu=2,
         memory_mb=2560,
         locks=("kit_swiftpm",),
+        conflicts_with=("ui-test", "ios-test"),
         cache_paths=(".build/swiftpm/coverage",),
     ),
     GateSpec(
@@ -159,7 +163,7 @@ DEFAULT_GATE_SPECS: Tuple[GateSpec, ...] = (
         cpu=3,
         memory_mb=5120,
         locks=("ios-simulator-debug",),
-        conflicts_with=("macos-test",),
+        conflicts_with=("macos-test", "kit-test", "coverage"),
         cache_paths=(".build/DerivedDataTests",),
     ),
     GateSpec(
@@ -1276,8 +1280,10 @@ def build_manifest_payload(
         "paths.",
         "Fixed conservative policy: CPU capacity is min(logical CPUs, 8) vCPU "
         "shares and memory is 75% RAM; UI scales with MARINER_UI_LANES, "
-        "project-drift is isolated, and pair locks, Kit lock and Mac GUI/simulator "
-        "conflicts serialize unsafe overlap.",
+        "project-drift is isolated, pair locks and Mac GUI/simulator conflicts "
+        "serialize unsafe overlap, and kit-test/coverage serialize on "
+        "kit_swiftpm, run before UI in parallel mode and conflict with "
+        "ui-test/ios-test.",
         "Fresh MARINER_VERIFY_RUN_ID is always set; benchmark pairing sets "
         "MARINER_SHARED_BUILD_PLAN only for complete producer/consumer pairs and "
         "consumers run after producer failures; leases are read-only evidence and "
@@ -1650,9 +1656,10 @@ def _execute_run(
         )
     else:
         notes.append(
-            "Parallel mode starts ui-test first on the critical path and fills "
-            "bounded resource slots respecting locks, conflicts and dependencies; "
-            "the isolated project-drift gate may overlap builds."
+            "Parallel mode prioritizes selected kit-test and coverage phases "
+            "before ui-test while filling bounded resource slots respecting "
+            "locks, conflicts and dependencies; the isolated project-drift gate "
+            "may overlap builds."
         )
 
     # UI lease for this exact run must never be stale evidence.
