@@ -8,6 +8,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- iOS and Mac solo players show a rotating Port Light indicator through first
+  output and during buffering, with a static status for Reduce Motion. Mac
+  mini-player controls and transport shortcuts respect startup readiness.
+- Mac details initially show eight cast members and six crew members. Expand
+  or collapse either section independently.
 - iOS downloads restore explicit original export through the native share
   sheet alongside offline save, stage export copies from any already-saved
   original without a second network download, keep unsupported originals

@@ -104,7 +104,8 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
   hidden. `MediaItem` decodes additive `path`, `provider`, `needs_review` and
   `has_overrides` with legacy defaults, and the hero shows pending-review and
   customized badges only when true. `CreditSectionPolicy` collapses cast
-  beyond 8 and crew beyond 6, matching the WebUI; `CastCrewSectionView`
+  beyond 8 and crew beyond 6 on both platforms. `MacLibraryCreditsSection`
+  expands each grid independently and resets on title changes. `CastCrewSectionView`
   provides localized accessible expand/collapse controls and person links for
   cast and crew in full navigation. Both rails use circular portraits with
   initials as fallback. Item genres are tappable chips routing through
@@ -647,15 +648,18 @@ of the API redirect delegate. Initial scope checks do not prove credential
 isolation for later requests. The undocumented `AVURLAssetHTTPHeaderFieldsKey`
 requires separate transport qualification before distribution.
 Source generations reject stale events and late HLS registrations are released.
-On iOS solo playback, the first-frame loading gate is fenced to the engine's
+On iOS and macOS, solo playback shares `PlayerStartup` and `PlayerLoadingView`.
+An orbit around Port Light signals startup and buffering. VoiceOver gets a
+localized status; Reduce Motion replaces the orbit animation with a static
+mark and visible status. The first-frame loading gate is fenced to the engine's
 presentation generation, active AVPlayer item and layer observation token.
 HLS restarts, burn-in switches, retries, fallback and Next Up require output
 from the replacement item. A frame already ready when the current item binds
 counts without waiting for another display transition. Replay at a zero
 anchor keeps the same reader and its readiness; replay from a later anchor
 starts a new reader. Audio-only tracks and active AirPlay have separate
-output checks. The minimized
-mini-player renders the same presentation phase, so startup does not offer an
+output checks. The mini-player and transport shortcuts respect the same
+presentation phase, so startup does not offer an
 enabled transport control before output while minimize/restore and later
 rebuffering keep a ready playing session.
 Failed solo direct playback falls back once per direct source failure to a fresh

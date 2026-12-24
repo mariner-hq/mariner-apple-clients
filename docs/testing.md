@@ -657,7 +657,11 @@ Testing with warnings treated as failures. Hosted coverage includes:
   metadata; and player chrome/settings rendering in dark, light, RTL and Easy
   Reading. `MacPlayerPolishTests` cover compact leading volume placement and
   anchored panel geometry, auto-hide and accessibility guards, single timeline
-  layout, Port Light loading labels and fullscreen hide/double-click behavior;
+  layout, localized loading status and fullscreen hide/double-click behavior.
+  Hosted startup tests use generated video to check layer replacement during
+  minimize, disabled early transport and observer cleanup. `MacDetailJourneyTests`
+  exercise independent cast and crew expansion, narrow layouts, focus return
+  and localized controls across six locales;
   `MacPlayerSystemAndInputTests` also covers real `NSButton`/`NSSlider`
   activation and arrow handling over transport shortcuts, bridge updates that
   preserve focused controls, and two-controller full-screen replacement with
