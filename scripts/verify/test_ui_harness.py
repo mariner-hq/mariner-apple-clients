@@ -8,8 +8,10 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
+import urllib.request
 from pathlib import Path
 from unittest.mock import patch
 
@@ -404,7 +406,11 @@ class TimeoutCleanupTests(unittest.TestCase):
                 self.server_port = 43210
                 self.accounts = ui_fixture.accounts()
                 self.verified = None
+                self.reset_calls = 0
                 created.append(self)
+
+            def reset_journey_controls(self):
+                self.reset_calls += 1
 
             def __enter__(self):
                 return self
@@ -489,6 +495,7 @@ class TimeoutCleanupTests(unittest.TestCase):
         self.assertEqual(len(created), 1)
         self.assertEqual(created[0].selected, selected)
         self.assertIsNone(created[0].verified)
+        self.assertEqual(created[0].reset_calls, len(selected))
         self.assertEqual(
             [label for _, label in invocations],
             [f"UI journey {journey}" for journey in selected],
@@ -532,6 +539,93 @@ class GroupedPostconditionsTests(unittest.TestCase):
             if account.expected_auth_requests is not None:
                 account.auth_requests = list(account.expected_auth_requests)
             account.touched = True
+
+    def downloader_segments(self):
+        return {
+            "preamble": [
+                ("POST", "/api/v1/auth/login"),
+                ("GET", "/api/v1/home"),
+                ("GET", "/api/v1/downloads"),
+                ("GET", "/api/v1/items/6"),
+                ("GET", "/api/v1/items/7"),
+                ("GET", "/api/v1/downloads/d3/file"),
+                ("POST", "/api/v1/downloads/d1/cancel"),
+                ("POST", "/api/v1/downloads/d4/retry"),
+            ],
+            "home_hidden": [
+                ("GET", "/api/v1/home"),
+                ("GET", "/api/v1/downloads"),
+                ("GET", "/api/v1/items/6"),
+                ("GET", "/api/v1/items/7"),
+                ("GET", "/api/v1/items/10"),
+            ],
+            "offline_playback": [],
+            "offline_navigation": [
+                ("GET", "/api/v1/home"),
+                ("GET", "/api/v1/items/6"),
+                ("GET", "/api/v1/items/10"),
+            ],
+            "offline_resume": [],
+            "home_identity": [],
+            "library_details": [
+                ("GET", "/api/v1/items/6"),
+                ("GET", "/api/v1/items/6/technical-info"),
+            ],
+            "local_resume": [],
+            "post_local_resume": [
+                ("DELETE", "/api/v1/downloads/d3"),
+                ("POST", "/api/v1/auth/logout"),
+            ],
+        }
+
+    def complete_downloader(
+        self, fixture, *, segments=None, hidden_home_requests=1
+    ):
+        account = fixture.accounts["downloader"]
+        evidence = self.downloader_segments()
+        if segments is not None:
+            for name, entries in segments.items():
+                if name not in evidence:
+                    raise AssertionError(f"Unknown downloader phase: {name}")
+                evidence[name] = list(entries)
+        log = []
+        phases = []
+        for name in ("preamble", *ui_fixture.DOWNLOADER_PHASE_ORDER):
+            if name != "preamble":
+                phases.append((name, len(log)))
+            log.extend(evidence[name])
+        account.request_log = log
+        account.state.update(
+            download_get_statuses=[200, 422, 422, 200],
+            download_actions=[
+                ("cancel", "d1", 200),
+                ("retry", "d4", 200),
+                ("delete", "d3", 204),
+            ],
+            download_file_requests=["d3"],
+            hidden_home_requests=hidden_home_requests,
+            request_phases=phases,
+        )
+        return account
+
+    def complete_options(self, fixture):
+        fixture.accounts["options"].state.update(
+            options_requests=[("6", 200), ("7", 200)],
+            subtitles_requests=[("6", 200), ("7", 200)],
+            original_requests=[("6", 200), ("6", 200), ("7", 422)],
+            download_requests=[("7", "720p", "h264", None)],
+        )
+
+    def download_fixture(self, *, segments=None, hidden_home_requests=1):
+        fixture = self.make_fixture()
+        self.complete(fixture, ("downloader", "options"))
+        self.complete_downloader(
+            fixture,
+            segments=segments,
+            hidden_home_requests=hidden_home_requests,
+        )
+        self.complete_options(fixture)
+        return fixture
 
     def test_journey_account_map_is_complete(self):
         self.assertEqual(set(ui_fixture.JOURNEY_ACCOUNTS), set(JOURNEYS))
@@ -736,67 +830,316 @@ class GroupedPostconditionsTests(unittest.TestCase):
             "testDownloadsManagerMetadataAndActions",
             "testDownloadOptionsRecommendationAndErrors",
         ]
-        download_fixture = self.make_fixture()
-        self.complete(download_fixture, ("downloader", "options"))
-        download_fixture.accounts["downloader"].state.update(
-            download_get_statuses=[200, 422, 422, 200],
-            download_actions=[
-                ("cancel", "d1", 200),
-                ("retry", "d4", 200),
-                ("delete", "d3", 204),
-            ],
-            download_file_requests=["d3"],
-        )
-        download_fixture.accounts["options"].state.update(
-            options_requests=[("6", 200), ("7", 200)],
-            subtitles_requests=[("6", 200), ("7", 200)],
-            original_requests=[("6", 200), ("6", 200), ("7", 422)],
-            download_requests=[("7", "720p", "h264", None)],
-        )
+        download_fixture = self.download_fixture()
         download_fixture.verify(downloads)
 
-        offline_network = self.make_fixture()
-        self.complete(offline_network, ("downloader", "options"))
-        offline_network.accounts["downloader"].state.update(
-            download_get_statuses=[200, 422, 422, 200],
-            download_actions=[
-                ("cancel", "d1", 200),
-                ("retry", "d4", 200),
-                ("delete", "d3", 204),
-            ],
-            download_file_requests=["d3"],
-        )
+        offline_network = self.download_fixture()
         offline_network.accounts["downloader"].request_log.append(
             ("GET", "/api/v1/items/6/stream")
-        )
-        offline_network.accounts["options"].state.update(
-            options_requests=[("6", 200), ("7", 200)],
-            subtitles_requests=[("6", 200), ("7", 200)],
-            original_requests=[("6", 200), ("6", 200), ("7", 422)],
-            download_requests=[("7", "720p", "h264", None)],
         )
         with self.assertRaisesRegex(RuntimeError, "offline playback network"):
             offline_network.verify(downloads)
 
-        broken_options = self.make_fixture()
-        self.complete(broken_options, ("downloader", "options"))
-        broken_options.accounts["downloader"].state.update(
-            download_get_statuses=[200, 422, 422, 200],
-            download_actions=[
-                ("cancel", "d1", 200),
-                ("retry", "d4", 200),
-                ("delete", "d3", 204),
-            ],
-            download_file_requests=["d3"],
-        )
-        broken_options.accounts["options"].state.update(
-            options_requests=[("6", 200), ("7", 200)],
-            subtitles_requests=[("6", 200), ("7", 200)],
-            original_requests=[("6", 200), ("6", 200), ("6", 200), ("7", 422)],
-            download_requests=[("7", "720p", "h264", None)],
-        )
+        broken_options = self.download_fixture()
+        broken_options.accounts["options"].state["original_requests"] = [
+            ("6", 200),
+            ("6", 200),
+            ("6", 200),
+            ("7", 422),
+        ]
         with self.assertRaisesRegex(RuntimeError, "original download requests"):
             broken_options.verify(downloads)
+
+    def test_downloader_verifier_requires_complete_ordered_phase_evidence(self):
+        downloads = [
+            "testDownloadsManagerMetadataAndActions",
+            "testDownloadOptionsRecommendationAndErrors",
+        ]
+        cases = [
+            (
+                lambda fixture: fixture.accounts["downloader"].state.update(
+                    request_phases=[]
+                ),
+                "Missing downloader request phase boundaries",
+            ),
+            (
+                lambda fixture: fixture.accounts["downloader"].state.update(
+                    request_phases=fixture.accounts["downloader"].state[
+                        "request_phases"
+                    ][:-1]
+                ),
+                "Unexpected downloader request phases",
+            ),
+            (
+                lambda fixture: fixture.accounts["downloader"].state.update(
+                    request_phases=[
+                        fixture.accounts["downloader"].state["request_phases"][1],
+                        fixture.accounts["downloader"].state["request_phases"][0],
+                        *fixture.accounts["downloader"].state["request_phases"][2:],
+                    ]
+                ),
+                "Unexpected downloader request phases",
+            ),
+            (
+                lambda fixture: fixture.accounts["downloader"].state.update(
+                    request_phases=[
+                        (name, len(fixture.accounts["downloader"].request_log) + 1
+                         if index == 0 else index)
+                        for index, (name, _) in enumerate(
+                            fixture.accounts["downloader"].state["request_phases"]
+                        )
+                    ]
+                ),
+                "phase indices",
+            ),
+        ]
+        for mutate, pattern in cases:
+            fixture = self.download_fixture()
+            mutate(fixture)
+            with self.subTest(pattern=pattern), self.assertRaisesRegex(
+                RuntimeError, pattern
+            ):
+                fixture.verify(downloads)
+
+        missing_hidden_read = self.download_fixture(
+            segments={
+                "home_hidden": [
+                    ("GET", "/api/v1/home"),
+                    ("GET", "/api/v1/downloads"),
+                    ("GET", "/api/v1/items/7"),
+                ]
+            }
+        )
+        with self.assertRaisesRegex(RuntimeError, "hidden-feed exact-ID metadata"):
+            missing_hidden_read.verify(downloads)
+
+        not_hidden = self.download_fixture(hidden_home_requests=0)
+        with self.assertRaisesRegex(RuntimeError, "hidden Home feed requests"):
+            not_hidden.verify(downloads)
+
+    def test_downloader_verifier_phase_boundaries_reject_offline_and_details_traffic(
+        self,
+    ):
+        downloads = [
+            "testDownloadsManagerMetadataAndActions",
+            "testDownloadOptionsRecommendationAndErrors",
+        ]
+        self.download_fixture().verify(downloads)
+        base = self.downloader_segments()
+        cases = [
+            ("offline_playback", ("GET", "/api/v1/items/6"),
+             "offline_playback item reads"),
+            ("offline_playback", ("GET", "/api/v1/items/6/technical-info"),
+             "offline_playback technical-info reads"),
+            ("offline_playback", ("GET", "/api/v1/items/6/stream"),
+             "offline playback network"),
+            ("offline_playback", ("GET", "/api/v1/items/6/download/options"),
+             "unexpected item requests"),
+            ("offline_resume", ("GET", "/api/v1/items/6"),
+             "offline_resume item reads"),
+            ("offline_resume", ("GET", "/api/v1/items/6/technical-info"),
+             "offline_resume technical-info reads"),
+            ("local_resume", ("GET", "/api/v1/items/6"),
+             "local_resume item reads"),
+            ("local_resume", ("GET", "/api/v1/items/6/technical-info"),
+             "local_resume technical-info reads"),
+            ("local_resume", ("GET", "/api/v1/items/6/playback-state"),
+             "offline playback network"),
+            ("preamble", ("GET", "/api/v1/items/6/technical-info"),
+             "preamble technical-info reads"),
+            ("home_hidden", ("GET", "/api/v1/items/6/technical-info"),
+             "home_hidden technical-info reads"),
+            ("offline_navigation", ("GET", "/api/v1/items/6/technical-info"),
+             "offline_navigation technical-info reads"),
+            ("offline_navigation", ("GET", "/api/v1/items/8"),
+             "Unexpected item metadata reads"),
+            ("home_identity", ("GET", "/api/v1/items/6/technical-info"),
+             "home_identity technical-info reads"),
+            ("post_local_resume", ("GET", "/api/v1/items/6/technical-info"),
+             "post_local_resume technical-info reads"),
+            ("library_details", ("GET", "/api/v1/items/6/stream"),
+             "offline playback network"),
+        ]
+        for phase, request, pattern in cases:
+            fixture = self.download_fixture(
+                segments={phase: [*base[phase], request]}
+            )
+            with self.subTest(phase=phase, request=request), self.assertRaisesRegex(
+                RuntimeError, pattern
+            ):
+                fixture.verify(downloads)
+
+    def test_downloader_verifier_proves_details_and_tolerates_metadata_refresh(self):
+        downloads = [
+            "testDownloadsManagerMetadataAndActions",
+            "testDownloadOptionsRecommendationAndErrors",
+        ]
+        base = self.downloader_segments()
+        tolerant = self.download_fixture(
+            segments={
+                "preamble": [
+                    *base["preamble"],
+                    ("GET", "/api/v1/items/6"),
+                    ("GET", "/api/v1/items/10"),
+                ],
+                "home_hidden": [
+                    *base["home_hidden"],
+                    ("GET", "/api/v1/items/6"),
+                    ("GET", "/api/v1/items/6"),
+                ],
+                "offline_navigation": [
+                    *base["offline_navigation"],
+                    ("GET", "/api/v1/items/6"),
+                    ("GET", "/api/v1/items/7"),
+                    ("GET", "/api/v1/items/10"),
+                ],
+                "home_identity": [
+                    *base["home_identity"],
+                    ("GET", "/api/v1/items/6"),
+                ],
+            }
+        )
+        tolerant.verify(downloads)
+
+        cases = [
+            (
+                {"library_details": [("GET", "/api/v1/items/6/technical-info")]},
+                "library Details item reads",
+            ),
+            (
+                {"library_details": [("GET", "/api/v1/items/6")]},
+                "library Details technical-info reads",
+            ),
+            (
+                {
+                    "library_details": [
+                        ("GET", "/api/v1/items/6"),
+                        ("GET", "/api/v1/items/6"),
+                        ("GET", "/api/v1/items/6/technical-info"),
+                    ]
+                },
+                "library Details item reads",
+            ),
+            (
+                {
+                    "library_details": [
+                        ("GET", "/api/v1/items/6"),
+                        ("GET", "/api/v1/items/7/technical-info"),
+                    ]
+                },
+                "unexpected item requests",
+            ),
+        ]
+        for segments, pattern in cases:
+            fixture = self.download_fixture(segments=segments)
+            with self.subTest(segments=segments), self.assertRaisesRegex(
+                RuntimeError, pattern
+            ):
+                fixture.verify(downloads)
+
+
+class HomeFeedControlTests(unittest.TestCase):
+    def test_hidden_items_are_downloader_scoped_and_reset(self):
+        control = ui_fixture.HomeFeedControl()
+        control.configure(hidden_item_ids=["6", "7", "6"])
+        self.assertEqual(control.hidden_item_ids("downloader"), frozenset({"6", "7"}))
+        for username in ("viewer", "cinema", "library", "options"):
+            self.assertEqual(control.hidden_item_ids(username), frozenset())
+        self.assertEqual(
+            control.snapshot(),
+            {"account": "downloader", "hidden_item_ids": ["6", "7"]},
+        )
+        control.reset()
+        self.assertEqual(control.hidden_item_ids("downloader"), frozenset())
+        self.assertEqual(
+            control.snapshot(),
+            {"account": "downloader", "hidden_item_ids": []},
+        )
+        for invalid in ("6", [6], [""], ["6", None]):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                control.configure(hidden_item_ids=invalid)
+
+    def test_home_endpoint_hides_items_only_for_downloader_and_resets(self):
+        fixture = ui_fixture.Fixture([])
+        thread = threading.Thread(target=fixture.serve_forever, daemon=True)
+        thread.start()
+        try:
+            for username in ("downloader", "cinema"):
+                fixture.accounts[username].events.append("login")
+            fixture.home_control.configure(
+                hidden_item_ids=["6", "7", "8", "10", "11"]
+            )
+
+            def home_ids(username):
+                account = fixture.accounts[username]
+                request = urllib.request.Request(
+                    f"http://127.0.0.1:{fixture.server_port}/api/v1/home",
+                    headers={
+                        "Authorization": f"Bearer {account.token}",
+                        "X-Mariner-Device": account.device,
+                    },
+                )
+                with urllib.request.urlopen(request, timeout=5) as response:
+                    payload = json.load(response)
+                return {
+                    entry["item"]["id"]
+                    for row in payload["recently_added"]
+                    for entry in row["recently_added"]
+                }
+
+            self.assertEqual(home_ids("downloader"), set())
+            self.assertEqual(home_ids("cinema"), {"6", "7", "8", "10", "11"})
+            self.assertEqual(
+                fixture.accounts["downloader"].state["hidden_home_requests"], 1
+            )
+            self.assertEqual(
+                fixture.accounts["cinema"].state.get("hidden_home_requests", 0), 0
+            )
+            fixture.reset_journey_controls()
+            self.assertEqual(
+                home_ids("downloader"), {"6", "7", "8", "10", "11"}
+            )
+            self.assertEqual(
+                fixture.accounts["downloader"].state["hidden_home_requests"], 1
+            )
+        finally:
+            fixture.shutdown()
+            fixture.server_close()
+            thread.join(timeout=5)
+
+    def test_request_phases_record_monotonic_indices_and_enforce_order(self):
+        fixture = object.__new__(ui_fixture.Fixture)
+        fixture.accounts = ui_fixture.accounts()
+        fixture.state_lock = threading.Lock()
+        account = fixture.accounts["downloader"]
+        account.request_log.extend([
+            ("GET", "/api/v1/home"),
+            ("GET", "/api/v1/items/6"),
+        ])
+        self.assertEqual(
+            fixture.record_request_phase("home_hidden"),
+            {"phases": [["home_hidden", 2]]},
+        )
+        with self.assertRaisesRegex(ValueError, "Unsupported"):
+            fixture.record_request_phase("not-a-phase")
+        with self.assertRaisesRegex(ValueError, "expected"):
+            fixture.record_request_phase("offline_navigation")
+        account.request_log.append(("GET", "/api/v1/home"))
+        self.assertEqual(
+            fixture.record_request_phase("offline_playback"),
+            {
+                "phases": [
+                    ["home_hidden", 2],
+                    ["offline_playback", 3],
+                ]
+            },
+        )
+        self.assertEqual(
+            account.state["request_phases"],
+            [("home_hidden", 2), ("offline_playback", 3)],
+        )
+        with self.assertRaisesRegex(ValueError, "non-empty"):
+            fixture.record_request_phase("")
 
 
 class FullRunGuardTests(unittest.TestCase):

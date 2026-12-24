@@ -1276,7 +1276,7 @@ final class SessionUITests: XCTestCase {
             "/control/home",
             body: ["hidden_item_ids": ["6", "7", "8", "10", "11"]]
         )
-        defer { _ = try? fixtureControl("/control/home", body: ["hidden_item_ids": []]) }
+        try markFixturePhase("home_hidden")
         app.terminate()
         launchEnglish(app)
         let restoredMore = tabButtons(app)["More"].firstMatch
@@ -1287,6 +1287,7 @@ final class SessionUITests: XCTestCase {
         restoredDownloads.tap()
         let restoredPlay = app.buttons["Play offline, Interstellar"]
         reveal(restoredPlay, in: app, maxSwipes: 40)
+        try markFixturePhase("offline_playback")
         restoredPlay.tap()
         let offlinePause = app.buttons["Pause"]
         XCTAssertTrue(offlinePause.waitForExistence(timeout: 15))
@@ -1304,6 +1305,7 @@ final class SessionUITests: XCTestCase {
         minimizeOffline.tap()
         assertMiniPlayerControls(in: app, title: "Interstellar", containTime: offlinePausedTime)
         capture("Offline Mini Player")
+        try markFixturePhase("offline_navigation")
         select(tabButtons(app)["Home"].firstMatch)
         assertMiniPlayerControls(in: app, title: "Interstellar", containTime: offlinePausedTime)
         select(tabButtons(app)["Libraries"].firstMatch)
@@ -1315,6 +1317,7 @@ final class SessionUITests: XCTestCase {
         let offlinePlay = app.buttons["Play"]
         requireElement(offlinePlay)
         XCTAssertTrue(offlinePlay.isEnabled && offlinePlay.isHittable)
+        try markFixturePhase("offline_resume")
         offlinePlay.tap()
         let offlineResumePause = app.buttons["Pause"]
         XCTAssertTrue(offlineResumePause.waitForExistence(timeout: 5))
@@ -1335,6 +1338,7 @@ final class SessionUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Expand player, Interstellar"].exists)
         XCTAssertFalse(app.buttons["Close player"].exists)
 
+        try markFixturePhase("home_identity")
         select(tabButtons(app)["Home"].firstMatch)
         let identityDetails = app.buttons["home.continueWatching.details.6"]
         let identityPlay = app.buttons["home.continueWatching.play.6"]
@@ -1346,15 +1350,18 @@ final class SessionUITests: XCTestCase {
         XCTAssertTrue(identityDetails.isHittable)
         XCTAssertTrue(identityPlay.isHittable)
         XCTAssertNotEqual(identityDetails.frame, identityPlay.frame)
+        try markFixturePhase("library_details")
         identityDetails.tap()
         requireElement(app.buttons["Play Interstellar"])
         app.navigationBars.buttons.firstMatch.tap()
         reveal(identityPlay, in: app, maxSwipes: 6)
+        try markFixturePhase("local_resume")
         identityPlay.tap()
         let identityClose = app.buttons["Close player"]
         XCTAssertTrue(identityClose.waitForExistence(timeout: 15), "\(identityClose)")
         identityClose.tap()
         XCTAssertFalse(app.buttons["Close player"].exists)
+        try markFixturePhase("post_local_resume")
         select(tabButtons(app)["More"].firstMatch)
 
         let cancelArrival = app.buttons["Cancel preparation, Arrival"]
@@ -2309,6 +2316,10 @@ final class SessionUITests: XCTestCase {
             return
         }
         XCTFail("Missing confirmation button: \(label)")
+    }
+
+    private func markFixturePhase(_ name: String) throws {
+        _ = try fixtureControl("/control/phase", body: ["name": name])
     }
 
     private func fixtureControl(

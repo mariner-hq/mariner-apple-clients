@@ -23,6 +23,17 @@ LIBRARY_ITEM_COUNT = 1250
 LIBRARY_PAGE_LIMIT = 40
 LIBRARY_CURSOR_PREFIX = "library:"
 
+DOWNLOADER_PHASE_ORDER = (
+    "home_hidden",
+    "offline_playback",
+    "offline_navigation",
+    "offline_resume",
+    "home_identity",
+    "library_details",
+    "local_resume",
+    "post_local_resume",
+)
+
 PARTY_HLS_SESSIONS = {
     "matinee": "matinee-party-session",
     "rehearsal": "rehearsal-party-session",
@@ -631,6 +642,7 @@ def accounts():
             ],
             state=dict(download_get_statuses=[], download_actions=[],
                        download_file_requests=[], item_6_reads=0,
+                       hidden_home_requests=0, request_phases=[],
                        downloads=download_records("u-downloader")),
         ),
         "options": Account(
@@ -870,12 +882,13 @@ class ViewerOnboardingControl:
 
 
 class HomeFeedControl:
-    """Focused per-run Home feed switches for identity journeys."""
+    """Downloader-scoped Home feed switches reset between fixture journeys."""
+
+    ACCOUNT = "downloader"
 
     def __init__(self):
         self._lock = threading.Lock()
         self._hidden_item_ids = []
-        self._was_hidden = False
 
     def configure(self, *, hidden_item_ids=None):
         if hidden_item_ids is not None:
@@ -885,22 +898,22 @@ class HomeFeedControl:
                 raise ValueError("hidden_item_ids must be a list of non-empty strings")
             with self._lock:
                 self._hidden_item_ids = list(dict.fromkeys(hidden_item_ids))
-                if self._hidden_item_ids:
-                    self._was_hidden = True
 
-    def hidden_item_ids(self):
+    def hidden_item_ids(self, username):
+        if username != self.ACCOUNT:
+            return frozenset()
         with self._lock:
             return frozenset(self._hidden_item_ids)
 
-    def was_hidden(self):
+    def reset(self):
         with self._lock:
-            return self._was_hidden
+            self._hidden_item_ids = []
 
     def snapshot(self):
         with self._lock:
             return dict(
+                account=self.ACCOUNT,
                 hidden_item_ids=list(self._hidden_item_ids),
-                was_hidden=self._was_hidden,
             )
 
 
@@ -916,6 +929,7 @@ class Fixture(HTTPServer):
     def __init__(self, selected_journeys=None):
         super().__init__(("127.0.0.1", 0), Handler)
         self.accounts = accounts()
+        self.state_lock = threading.Lock()
         self.viewer_control = ViewerOnboardingControl()
         self.home_control = HomeFeedControl()
         self.assets = playback_assets(selected_journeys)
@@ -971,6 +985,30 @@ class Fixture(HTTPServer):
         self.season = dict(id="orbit1", show_id="orbit", season_number=1, year=2025,
                            poster_url="/api/v1/images/1", backdrop_url="/api/v1/images/3",
                            overview="The crew leaves Earth for the outer relay.")
+
+    def reset_journey_controls(self):
+        """Drop transient journey controls so failures cannot leak across journeys."""
+        self.home_control.reset()
+
+    def record_request_phase(self, name):
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError("phase name must be a non-empty string")
+        if name not in DOWNLOADER_PHASE_ORDER:
+            raise ValueError(f"Unsupported downloader request phase: {name}")
+        account = self.accounts["downloader"]
+        with self.state_lock:
+            phases = account.state.setdefault("request_phases", [])
+            expected = (
+                DOWNLOADER_PHASE_ORDER[len(phases)]
+                if len(phases) < len(DOWNLOADER_PHASE_ORDER)
+                else None
+            )
+            if name != expected:
+                raise ValueError(
+                    f"Unexpected downloader request phase {name!r}; expected {expected!r}"
+                )
+            phases.append((name, len(account.request_log)))
+            return dict(phases=[[phase, index] for phase, index in phases])
 
     def verify(self, selected_journeys):
         selected = set(selected_journeys)
@@ -1211,30 +1249,121 @@ class Fixture(HTTPServer):
                 ("delete", "d3", 204),
             ], "download actions")
             equal(set(state["download_file_requests"]), {"d3"}, "download file requests")
-            allowed_ui_reads = {
-                "/api/v1/items/6",
-                "/api/v1/items/6/technical-info",
-            }
-            exact_reads = [
-                path for method, path in account.request_log
-                if method == "GET" and path == "/api/v1/items/6"
-            ]
-            home_control = getattr(self, "home_control", None)
-            if home_control is not None and home_control.was_hidden():
-                equal(
-                    exact_reads[:1],
-                    ["/api/v1/items/6"],
-                    "Home exact-ID enrichment read",
+            at_least(state.get("hidden_home_requests", 0), 1,
+                     "hidden Home feed requests")
+            phases = state.get("request_phases")
+            expected_phases = list(DOWNLOADER_PHASE_ORDER)
+            if not phases or not isinstance(phases, list) or any(
+                not isinstance(entry, (list, tuple)) or len(entry) != 2
+                for entry in phases
+            ):
+                raise RuntimeError(
+                    f"Missing downloader request phase boundaries: {phases}"
                 )
+            phase_names = [entry[0] for entry in phases]
+            if phase_names != expected_phases:
+                raise RuntimeError(
+                    f"Unexpected downloader request phases: {phase_names}"
+                )
+            phase_indices = [entry[1] for entry in phases]
+            if any(
+                not isinstance(index, int) or isinstance(index, bool)
+                for index in phase_indices
+            ):
+                raise RuntimeError(
+                    f"Invalid downloader request phase indices: {phases}"
+                )
+            if (phase_indices != sorted(phase_indices)
+                    or any(index < 0 or index > len(account.request_log)
+                           for index in phase_indices)):
+                raise RuntimeError(
+                    f"Out-of-range downloader request phase indices: {phases}"
+                )
+            phase_requests = {"preamble": account.request_log[:phase_indices[0]]}
+            for position, name in enumerate(expected_phases):
+                start = phase_indices[position]
+                end = (
+                    phase_indices[position + 1]
+                    if position + 1 < len(phase_indices)
+                    else len(account.request_log)
+                )
+                phase_requests[name] = account.request_log[start:end]
+
+            playback_pattern = re.compile(
+                r"/api/v1/items/\d+/(?:stream|hls|playback-state|subtitles"
+                r"|markers|next-up|trickplay)(?:/.*)?"
+            )
             playback_network = [
                 (method, path) for method, path in account.request_log
                 if path.startswith("/api/v1/hls/")
                 or path.endswith("/playback-state")
-                or ((path == "/api/v1/items/6"
-                     or path.startswith("/api/v1/items/6/"))
-                    and path not in allowed_ui_reads)
+                or playback_pattern.fullmatch(path)
             ]
             equal(playback_network, [], "offline playback network requests")
+            unexpected_item_requests = [
+                (method, path) for method, path in account.request_log
+                if path.startswith("/api/v1/items/")
+                and not (
+                    method == "GET"
+                    and (
+                        re.fullmatch(r"/api/v1/items/\d+", path)
+                        or path == "/api/v1/items/6/technical-info"
+                    )
+                )
+            ]
+            equal(unexpected_item_requests, [], "unexpected item requests")
+            # Exact metadata for visible download rows (6, 7, 10) may refresh
+            # during earlier Downloads surfaces or a Home feed refresh. Strict
+            # playback and resume phases allow no item or technical reads, and
+            # library Details owns the one item plus technical-info load.
+            allowed_metadata_ids = {
+                "preamble": {"6", "7", "10"},
+                "home_hidden": {"6", "7", "10"},
+                "offline_playback": set(),
+                "offline_navigation": {"6", "7", "10"},
+                "offline_resume": set(),
+                "home_identity": {"6", "7", "10"},
+                "library_details": {"6"},
+                "local_resume": set(),
+                "post_local_resume": {"6", "7", "10"},
+            }
+            for name in ("preamble", *expected_phases):
+                entries = phase_requests[name]
+                metadata_reads = [
+                    path for method, path in entries
+                    if method == "GET" and re.fullmatch(r"/api/v1/items/\d+", path)
+                ]
+                technical_reads = [
+                    (method, path) for method, path in entries
+                    if method == "GET"
+                    and path == "/api/v1/items/6/technical-info"
+                ]
+                if name == "library_details":
+                    equal(metadata_reads, ["/api/v1/items/6"],
+                          "library Details item reads")
+                    equal(technical_reads,
+                          [("GET", "/api/v1/items/6/technical-info")],
+                          "library Details technical-info reads")
+                    continue
+                equal(technical_reads, [], f"{name} technical-info reads")
+                if name in ("offline_playback", "offline_resume", "local_resume"):
+                    equal(metadata_reads, [], f"{name} item reads")
+                    continue
+                unexpected_ids = sorted({
+                    path.rsplit("/", 1)[1] for path in metadata_reads
+                } - allowed_metadata_ids[name])
+                if unexpected_ids:
+                    raise RuntimeError(
+                        f"Unexpected item metadata reads for downloader in {name}: "
+                        f"{metadata_reads}"
+                    )
+            if "/api/v1/items/6" not in [
+                path for method, path in phase_requests["home_hidden"]
+                if method == "GET" and path == "/api/v1/items/6"
+            ]:
+                raise RuntimeError(
+                    "Missing hidden-feed exact-ID metadata read for downloader"
+                )
             equal(self.account_media.get("downloader", set()), set(),
                   "offline media requests")
         elif account.username == "options":
@@ -1481,7 +1610,8 @@ class Handler(BaseHTTPRequestHandler):
                     (self.command, urlsplit(self.path).path)
                 )
             return None
-        account.request_log.append((self.command, urlsplit(self.path).path))
+        with self.server.state_lock:
+            account.request_log.append((self.command, urlsplit(self.path).path))
         return account
 
     def movie_entries(self, movies):
@@ -2356,7 +2486,12 @@ class Handler(BaseHTTPRequestHandler):
             if account.username == "library":
                 return self.reply(library_home_feed(self.server.library_movies))
             if account.username != "viewer" or account.home_requests > 1:
-                hidden = self.server.home_control.hidden_item_ids()
+                hidden = self.server.home_control.hidden_item_ids(account.username)
+                if hidden:
+                    with self.server.state_lock:
+                        account.state["hidden_home_requests"] = (
+                            account.state.get("hidden_home_requests", 0) + 1
+                        )
                 movies = [movie for movie in self.server.movies if movie["id"] not in hidden]
                 library = dict(id="films", name="Cinema", type="movie", path="/films",
                                scan_status="idle", item_count=len(movies))
@@ -2737,6 +2872,12 @@ class ControlHandler(BaseHTTPRequestHandler):
             except ValueError as error:
                 return self.send_error(400, str(error))
             return self.reply_json(home_control.snapshot())
+        if self.path == "/control/phase":
+            try:
+                snapshot = self.server.fixture.record_request_phase(body.get("name"))
+            except ValueError as error:
+                return self.send_error(400, str(error))
+            return self.reply_json(snapshot)
         if self.path == "/control/onboarding":
             if "tour_completed" in body and not isinstance(body["tour_completed"], bool):
                 return self.send_error(400, "tour_completed must be a boolean")
@@ -3290,17 +3431,20 @@ def run():
                         f"=== UI journey {journey} ({index + 1}/{len(journeys)}) ===",
                         flush=True,
                     )
-                    result = run_bounded_command(
-                        [
-                            *base_command,
-                            f"-only-testing:MarinerUITests/SessionUITests/{journey}",
-                            "test-without-building",
-                        ],
-                        env=environment,
-                        label=f"UI journey {journey}",
-                        timeout=timeout,
-                        progress_interval=JOURNEY_PROGRESS_INTERVAL,
-                    )
+                    try:
+                        result = run_bounded_command(
+                            [
+                                *base_command,
+                                f"-only-testing:MarinerUITests/SessionUITests/{journey}",
+                                "test-without-building",
+                            ],
+                            env=environment,
+                            label=f"UI journey {journey}",
+                            timeout=timeout,
+                            progress_interval=JOURNEY_PROGRESS_INTERVAL,
+                        )
+                    finally:
+                        server.reset_journey_controls()
                     invocation_seconds += result.elapsed
                     if result.timed_out:
                         failures.append(f"{journey}: {result.problem}")
