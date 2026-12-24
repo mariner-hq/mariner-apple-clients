@@ -361,13 +361,7 @@ struct MacSearchView: View {
             } else {
                 mediaGrid(results.items)
                     .padding(.top, MarinerSpacing.xs)
-                if let loadMoreError = search.store.loadMoreError {
-                    MacLibraryInlineErrorView(message: loadMoreError, retry: loadMore)
-                } else if search.store.hasMore {
-                    MacLibraryLoadMoreButton(isLoading: search.store.isLoadingMore, action: loadMore)
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, MarinerSpacing.xs)
-                }
+                MacLibraryPageFooter(state: search.store.pageFooter, action: loadMore)
             }
         }
     }
@@ -377,15 +371,15 @@ struct MacSearchView: View {
             if let suggestion = mediaSuggestion(results) {
                 suggestionButton(suggestion)
             }
-            MacLibraryMessageView(
-                title: filteredEmptyTitle,
-                message: strings.search.tabEmptyYetBody
-            )
-            if let loadMoreError = search.store.loadMoreError {
-                MacLibraryInlineErrorView(message: loadMoreError, retry: loadMore)
-            } else {
-                MacLibraryLoadMoreButton(isLoading: search.store.isLoadingMore, action: loadMore)
+            if let error = search.store.errorMessage {
+                MacLibraryInlineErrorView(message: error, retry: retrySearch)
+            } else if case .automatic = search.store.pageFooter {
+                MacLibraryMessageView(
+                    title: filteredEmptyTitle,
+                    message: strings.search.tabEmptyYetBody
+                )
             }
+            MacLibraryPageFooter(state: search.store.pageFooter, action: loadMore)
         }
     }
 

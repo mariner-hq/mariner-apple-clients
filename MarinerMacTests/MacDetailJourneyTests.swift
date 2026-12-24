@@ -812,7 +812,7 @@ struct MacDetailJourneyTests {
                 sessionStore: sessionStore,
                 play: { item in recorder.recordPlay(item) }
             ),
-            size: CGSize(width: 1180, height: 4200)
+            size: CGSize(width: 1180, height: 6200)
         )
         defer { host.tearDown() }
 
@@ -821,7 +821,8 @@ struct MacDetailJourneyTests {
             let snapshot = host.accessibilitySnapshot()
             return snapshot.contains("Season One")
                 && snapshot.contains(strings.episodesCount(22))
-                && snapshot.contains(strings.common.loadMore)
+                && snapshot.contains("Episode 22")
+                && !snapshot.contains(strings.common.loadMore)
         }
         try await host.settle()
         let firstSnapshot = host.accessibilitySnapshot()
@@ -830,7 +831,7 @@ struct MacDetailJourneyTests {
         #expect(firstSnapshot.contains(strings.playNamed("Missing Episode")) == false)
         #expect(firstSnapshot.contains(strings.playNamed("Episode 2")))
         #expect(firstSnapshot.contains(strings.openDetails("E1 Missing Episode")))
-        #expect(log.requests(path: "/api/v1/seasons/sea1/items").count == 1)
+        #expect(log.requests(path: "/api/v1/seasons/sea1/items").count == 2)
         #expect(log.requests(path: "/api/v1/seasons/sea1/items").first?.query["offset"] == "0")
         #expect(log.requests(path: "/api/v1/seasons/sea1/items").first?.query["limit"] == "20")
 
@@ -839,13 +840,7 @@ struct MacDetailJourneyTests {
             recorder.played.map(\.id) == ["e1"]
         }
 
-        #expect(host.press(label: strings.common.loadMore))
-        try await macHostedAXWait("second episode page loaded") {
-            let snapshot = host.accessibilitySnapshot()
-            return snapshot.contains("Episode 21")
-                && snapshot.contains("Episode 22")
-                && !snapshot.contains(strings.common.loadMore)
-        }
+        #expect(firstSnapshot.contains("Episode 21"))
         let itemRequests = log.requests(path: "/api/v1/seasons/sea1/items")
         #expect(itemRequests.count == 2)
         #expect(itemRequests.last?.query["offset"] == "20")

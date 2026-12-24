@@ -1093,19 +1093,12 @@ struct MacDiscoveryJourneyTests {
         defer { host.tearDown() }
 
         let strings = AppStrings.forLocale(.en)
-        try await macDiscoveryWait("first genre page loaded") {
-            let snapshot = host.accessibilitySnapshot()
-            return snapshot.contains("Dune: Part Two, 2024")
-                && snapshot.contains(strings.common.loadMore)
-        }
-        try await host.settle()
-        #expect(host.press(label: strings.common.loadMore))
-        try await macDiscoveryWait("load more failure keeps loaded row and shows retry") {
+        try await macDiscoveryWait("short genre page automatically loads and shows fallback on failure") {
             let snapshot = host.accessibilitySnapshot()
             return snapshot.contains(strings.errors.requestRejected)
                 && snapshot.contains("Dune: Part Two, 2024")
-                && snapshot.contains(strings.common.tryAgain)
-                && !snapshot.contains(strings.common.loadMore)
+                && !snapshot.contains(strings.common.tryAgain)
+                && snapshot.contains(strings.common.loadMore)
         }
         stub.setHandler { request in
             log.append(request)
@@ -1118,7 +1111,7 @@ struct MacDiscoveryJourneyTests {
             return .init(json: firstPage)
         }
         try await host.settle()
-        #expect(host.press(label: strings.common.tryAgain))
+        #expect(host.press(label: strings.common.loadMore))
         try await macDiscoveryWait("retry appends page two and clears error") {
             let snapshot = host.accessibilitySnapshot()
             return snapshot.contains("Harbor Lights, TV · 2020 · 1 episode")
@@ -1210,10 +1203,11 @@ struct MacDiscoveryJourneyTests {
             let snapshot = host.accessibilitySnapshot()
             return snapshot.contains(strings.peopleCount(3))
                 && snapshot.contains("Ada Actor, 5 credits")
-                && snapshot.contains(strings.common.loadMore)
+                && snapshot.contains("Third Writer, 1 credit")
+                && !snapshot.contains(strings.common.loadMore)
         }
         try await host.settle()
-        #expect(log.count(path: "/api/v1/people") == 1)
+        #expect(log.count(path: "/api/v1/people") == 2)
         let firstRequest = try #require(log.requests(path: "/api/v1/people").first)
         #expect(firstRequest.query["offset"] == "0")
         #expect(firstRequest.query["limit"] == "40")
@@ -1237,7 +1231,6 @@ struct MacDiscoveryJourneyTests {
         }
         try await host.settle()
 
-        #expect(host.press(label: strings.common.loadMore))
         try await macDiscoveryWait("second people page appended") {
             let snapshot = host.accessibilitySnapshot()
             let last = log.requests(path: "/api/v1/people").last

@@ -255,13 +255,7 @@ struct MacFavoritesView: View {
                     onOpen: onOpen
                 )
 
-                if let loadMoreError = store.loadMoreError {
-                    MacLibraryInlineErrorView(message: loadMoreError, retry: loadMore)
-                } else if store.hasMore {
-                    MacLibraryLoadMoreButton(isLoading: store.isLoadingMore, action: loadMore)
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, MarinerSpacing.xs)
-                }
+                MacLibraryPageFooter(state: store.pageFooter, action: loadMore)
             }
             .padding(.horizontal, layout.density.screenMargin)
             .padding(.vertical, layout.density.rowSpacing)

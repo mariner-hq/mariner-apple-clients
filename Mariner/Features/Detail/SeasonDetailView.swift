@@ -52,11 +52,9 @@ struct SeasonDetailView: View {
                 episodes: store.episodes,
                 firstPlayableEpisode: store.firstPlayableEpisode,
                 episodeCount: store.episodeCount,
-                hasMore: store.hasMore,
+                pageFooter: store.pageFooter,
                 isLoading: store.isLoading,
-                isLoadingMore: store.isLoadingMore,
                 episodesError: store.episodesError,
-                loadMoreError: store.loadMoreError,
                 refreshError: store.errorMessage,
                 client: client,
                 onRetryRefresh: {
@@ -79,11 +77,9 @@ private struct SeasonDetailContent: View {
     let episodes: [MediaItem]
     let firstPlayableEpisode: MediaItem?
     let episodeCount: Int?
-    let hasMore: Bool
+    let pageFooter: PageFooter
     let isLoading: Bool
-    let isLoadingMore: Bool
     let episodesError: String?
-    let loadMoreError: String?
     let refreshError: String?
     let client: MarinerClient
     let onRetryRefresh: () -> Void
@@ -161,12 +157,8 @@ private struct SeasonDetailContent: View {
 
                         if let episodesError {
                             MarinerInlineErrorView(message: episodesError, retry: onRetryEpisodes)
-                        } else if let loadMoreError {
-                            MarinerInlineErrorView(message: loadMoreError, retry: onLoadMore)
-                        } else if hasMore {
-                            LoadMoreButton(isLoading: isLoadingMore, action: onLoadMore)
-                                .frame(maxWidth: .infinity)
-                                .padding(.top, MarinerSpacing.xs)
+                        } else {
+                            MarinerPageFooter(state: pageFooter, action: onLoadMore)
                         }
                     }
                     .frame(maxWidth: 720, alignment: .leading)

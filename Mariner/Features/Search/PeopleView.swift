@@ -222,16 +222,8 @@ struct PeopleView: View {
                 }
             }
 
-            if let error = store.loadMoreError {
-                MarinerInlineErrorView(message: error) {
-                    Task { await store.loadMore(client: client) }
-                }
-            } else if store.hasMore {
-                LoadMoreButton(isLoading: store.isLoadingMore) {
-                    Task { await store.loadMore(client: client) }
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.top, 6)
+            MarinerPageFooter(state: store.pageFooter) {
+                Task { await store.loadMore(client: client) }
             }
         }
     }

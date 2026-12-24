@@ -270,16 +270,8 @@ struct SearchView: View {
                 }
             } else {
                 resultGrid(results.items).padding(.top, MarinerSpacing.sm)
-                if let loadMoreError = store.loadMoreError {
-                    MarinerInlineErrorView(message: loadMoreError) {
-                        Task { await loadMore() }
-                    }
-                } else if store.hasMore {
-                    LoadMoreButton(isLoading: store.isLoadingMore) {
-                        Task { await loadMore() }
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 6)
+                MarinerPageFooter(state: store.pageFooter) {
+                    Task { await loadMore() }
                 }
             }
         }
@@ -291,18 +283,16 @@ struct SearchView: View {
             if let suggestion = results.suggestion?.trimmedNonEmpty {
                 suggestionButton(suggestion)
             }
-            MarinerMessageView(
-                title: filteredEmptyTitle,
-                message: strings.search.tabEmptyYetBody
-            )
-            if let loadMoreError = store.loadMoreError {
-                MarinerInlineErrorView(message: loadMoreError) {
-                    Task { await loadMore() }
-                }
-            } else {
-                LoadMoreButton(isLoading: store.isLoadingMore) {
-                    Task { await loadMore() }
-                }
+            if let error = store.errorMessage {
+                MarinerInlineErrorView(message: error) { Task { await retrySearch() } }
+            } else if case .automatic = store.pageFooter {
+                MarinerMessageView(
+                    title: filteredEmptyTitle,
+                    message: strings.search.tabEmptyYetBody
+                )
+            }
+            MarinerPageFooter(state: store.pageFooter) {
+                Task { await loadMore() }
             }
         }
     }

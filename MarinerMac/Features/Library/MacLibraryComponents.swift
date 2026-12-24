@@ -108,6 +108,7 @@ struct MacLibraryLoadingView: View {
 struct MacLibraryInlineErrorView: View {
     @MarinerStrings private var strings
     let message: String
+    var retryTitle: String?
     let retry: () -> Void
     @Environment(\.marinerLayout) private var layout
 
@@ -117,7 +118,7 @@ struct MacLibraryInlineErrorView: View {
                 .font(MarinerTypography.footnote)
                 .foregroundStyle(MarinerPalette.error)
                 .fixedSize(horizontal: false, vertical: true)
-            Button(strings.common.tryAgain, action: retry)
+            Button(retryTitle ?? strings.common.tryAgain, action: retry)
                 .buttonStyle(MacLibrarySecondaryButtonStyle())
         }
         .padding(layout.density.cardPadding)
@@ -179,27 +180,45 @@ struct MacLibraryProgressLine: View {
     }
 }
 
-/// Load-more affordance shared by browse, favorites and search.
-struct MacLibraryLoadMoreButton: View {
+/// Visibility is measured against the enclosing scroll view, including in
+/// eager stacks. Recheck a short page without resetting row identity or focus.
+struct MacLibraryPageFooter: View {
     @MarinerStrings private var strings
-    let isLoading: Bool
+    let state: PageFooter
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: MarinerSpacing.sm) {
+        switch state {
+        case .hidden:
+            EmptyView()
+        case let .automatic(boundary, isLoading):
+            ZStack {
+                Color.clear.accessibilityHidden(true)
                 if isLoading {
-                    ProgressView()
-                        .controlSize(.small)
-                        .tint(MarinerPalette.textFoam)
-                        .accessibilityHidden(true)
+                    HStack {
+                        ProgressView().accessibilityHidden(true)
+                        Text(strings.common.loadingMore)
+                            .font(MarinerTypography.footnote)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .foregroundStyle(MarinerPalette.textFoam)
+                    .tint(MarinerPalette.textFoam)
                 }
-                Text(isLoading ? strings.common.loadingMore : strings.common.loadMore)
             }
+            .frame(minHeight: 44)
+            .onScrollVisibilityChange(threshold: 0.1) { visible in
+                if visible && !isLoading { action() }
+            }
+            .id(boundary)
+        case let .failed(message):
+            fallback(message)
+        case .stalled:
+            fallback(strings.common.paginationStalled)
         }
-        .buttonStyle(MacLibrarySecondaryButtonStyle())
-        .disabled(isLoading)
-        .accessibilityLabel(isLoading ? strings.common.loadingMore : strings.common.loadMore)
+    }
+
+    private func fallback(_ message: String) -> some View {
+        MacLibraryInlineErrorView(message: message, retryTitle: strings.common.loadMore, retry: action)
     }
 }
 

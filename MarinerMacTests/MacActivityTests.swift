@@ -386,6 +386,12 @@ private final class MacActivityHost<Content: View> {
         window.contentView?.layoutSubtreeIfNeeded()
     }
 
+    func resize(to size: CGSize) {
+        window.setContentSize(size)
+        hosting.frame = NSRect(origin: .zero, size: size)
+        layout()
+    }
+
     func settle() async throws {
         try await Task.sleep(for: .milliseconds(140))
         layout()
@@ -550,7 +556,7 @@ struct MacActivityJourneyTests {
             let snapshot = host.accessibilitySnapshot()
             return snapshot.contains(playbackLabel)
                 && snapshot.contains("Library Scan 50")
-                && snapshot.contains(strings.common.loadMore)
+                && !snapshot.contains(strings.common.loadMore)
                 && !snapshot.contains(strings.activity.markAllRead)
                 && !snapshot.contains(strings.activity.unread)
         }
@@ -567,13 +573,14 @@ struct MacActivityJourneyTests {
         try await Task.sleep(for: .milliseconds(320))
         #expect(log.count(path: "/api/v1/activity-feed") == 1)
 
-        #expect(host.press(label: strings.common.loadMore))
+        // Bring the end marker into the viewport without pressing a control.
+        host.resize(to: CGSize(width: hostSize.width, height: 7600))
         try await macActivityWait("page one failure keeps rows and shows retry") {
             let snapshot = host.accessibilitySnapshot()
             return snapshot.contains(strings.errors.requestRejected)
                 && snapshot.contains("Library Scan 50")
-                && snapshot.contains(strings.common.tryAgain)
-                && !snapshot.contains(strings.common.loadMore)
+                && !snapshot.contains(strings.common.tryAgain)
+                && snapshot.contains(strings.common.loadMore)
         }
         try await host.settle()
         #expect(log.requests(path: "/api/v1/activity-feed").last?.query["page"] == "1")
@@ -588,7 +595,7 @@ struct MacActivityJourneyTests {
             return .init(json: secondPageJSON)
         }
         try await host.settle()
-        #expect(host.press(label: strings.common.tryAgain))
+        #expect(host.press(label: strings.common.loadMore))
         try await macActivityWait("page one retry appends last entry") {
             let snapshot = host.accessibilitySnapshot()
             return snapshot.contains("Playback Last Beacon")
@@ -597,6 +604,7 @@ struct MacActivityJourneyTests {
                 && !snapshot.contains(strings.common.loadMore)
         }
         #expect(log.count(path: "/api/v1/activity-feed") == 3)
+        host.resize(to: hostSize)
 
         stub.setHandler { request in
             log.append(request)
@@ -669,7 +677,7 @@ struct MacActivityJourneyTests {
         }
         #expect(log.count(path: "/api/v1/activity-feed") == requestsBeforeMarkRead)
 
-        #expect(host.press(label: strings.common.loadMore))
+        host.resize(to: CGSize(width: hostSize.width, height: 7600))
         try await macActivityWait("historical page after mark read stays read") {
             let snapshot = host.accessibilitySnapshot()
             return snapshot.contains("Playback Last Beacon")
@@ -708,12 +716,12 @@ struct MacActivityJourneyTests {
             host.accessibilitySnapshot().contains("Library Scan 50")
         }
         try await host.settle()
-        #expect(host.press(label: strings.common.loadMore))
+        host.resize(to: CGSize(width: hostSize.width, height: 7600))
         try await macActivityWait("pagination failure keeps rows") {
             let snapshot = host.accessibilitySnapshot()
             return snapshot.contains(strings.errors.requestRejected)
                 && snapshot.contains("Library Scan 50")
-                && snapshot.contains(strings.common.tryAgain)
+                && snapshot.contains(strings.common.loadMore)
         }
         #expect(store.entries.count == 50)
         #expect(store.errorMessage == strings.errors.requestRejected)

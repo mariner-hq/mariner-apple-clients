@@ -415,16 +415,8 @@ struct BrowseGridView<Header: View>: View {
                 }
             }
 
-            if let loadMoreError = store.loadMoreError {
-                MarinerInlineErrorView(message: loadMoreError) {
-                    Task { await store.loadMore(client: client) }
-                }
-            } else if store.hasMore {
-                LoadMoreButton(isLoading: store.isLoadingMore) {
-                    Task { await store.loadMore(client: client) }
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.top, 6)
+            MarinerPageFooter(state: store.pageFooter) {
+                Task { await store.loadMore(client: client) }
             }
         }
     }

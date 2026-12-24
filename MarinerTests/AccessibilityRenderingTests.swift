@@ -68,7 +68,7 @@ struct AccessibilityRenderingTests {
             )
             let loadMore = try #require(
                 RenderHarness.render(
-                    LoadMoreButton(isLoading: false, action: {})
+                    MarinerPageFooter(state: .failed("Offline"), action: {})
                         .padding(12)
                         .background(MarinerPalette.background),
                     width: 220,
@@ -77,7 +77,7 @@ struct AccessibilityRenderingTests {
             )
             let loading = try #require(
                 RenderHarness.render(
-                    LoadMoreButton(isLoading: true, action: {})
+                    MarinerPageFooter(state: .automatic(UUID(), isLoading: true), action: {})
                         .padding(12)
                         .background(MarinerPalette.background),
                     width: 220,

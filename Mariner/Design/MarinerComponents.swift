@@ -186,6 +186,7 @@ struct MarinerStateScrollView<Content: View>: View {
 struct MarinerInlineErrorView: View {
     @MarinerStrings private var strings
     let message: String
+    var retryTitle: String?
     let retry: () -> Void
 
     var body: some View {
@@ -194,7 +195,7 @@ struct MarinerInlineErrorView: View {
                 .font(.footnote)
                 .foregroundStyle(MarinerPalette.error)
                 .fixedSize(horizontal: false, vertical: true)
-            Button(strings.common.tryAgain, action: retry)
+            Button(retryTitle ?? strings.common.tryAgain, action: retry)
                 .buttonStyle(SecondaryButtonStyle())
         }
         .padding(MarinerSpacing.md)
@@ -379,26 +380,45 @@ struct FlowLayout: Layout {
     }
 }
 
-/// Load-more affordance shared by paginated browse and season lists.
-struct LoadMoreButton: View {
+/// Visibility is measured against the enclosing scroll view, including in
+/// eager stacks. Recheck a short page without resetting row identity or focus.
+struct MarinerPageFooter: View {
     @MarinerStrings private var strings
-    let isLoading: Bool
+    let state: PageFooter
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
+        switch state {
+        case .hidden:
+            EmptyView()
+        case let .automatic(boundary, isLoading):
+            ZStack {
+                Color.clear.accessibilityHidden(true)
                 if isLoading {
-                    ProgressView()
-                        .controlSize(.small)
-                        .tint(MarinerPalette.textFoam)
+                    HStack {
+                        ProgressView().accessibilityHidden(true)
+                        Text(strings.common.loadingMore)
+                            .font(MarinerTypography.footnote)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .foregroundStyle(MarinerPalette.textFoam)
+                    .tint(MarinerPalette.textFoam)
                 }
-                Text(isLoading ? strings.common.loading : strings.common.loadMore)
             }
+            .frame(minHeight: 44)
+            .onScrollVisibilityChange(threshold: 0.1) { visible in
+                if visible && !isLoading { action() }
+            }
+            .id(boundary)
+        case let .failed(message):
+            fallback(message)
+        case .stalled:
+            fallback(strings.common.paginationStalled)
         }
-        .buttonStyle(SecondaryButtonStyle())
-        .disabled(isLoading)
-        .accessibilityLabel(isLoading ? strings.common.loadingMore : strings.common.loadMore)
+    }
+
+    private func fallback(_ message: String) -> some View {
+        MarinerInlineErrorView(message: message, retryTitle: strings.common.loadMore, retry: action)
     }
 }
 

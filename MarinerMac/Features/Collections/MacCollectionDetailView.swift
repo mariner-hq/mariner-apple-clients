@@ -353,13 +353,7 @@ struct MacCollectionDetailView: View {
                     }
                 }
             }
-            if let loadMoreError = browse.loadMoreError {
-                MacLibraryInlineErrorView(message: loadMoreError, retry: loadMore)
-            } else if browse.hasMore {
-                MacLibraryLoadMoreButton(isLoading: browse.isLoadingMore, action: loadMore)
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, MarinerSpacing.xs)
-            }
+            MacLibraryPageFooter(state: browse.pageFooter, action: loadMore)
         }
     }
 

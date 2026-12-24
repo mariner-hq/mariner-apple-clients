@@ -163,16 +163,8 @@ struct MacSeasonDetailView: View {
                     MacLibraryInlineErrorView(message: episodesError) {
                         retryEpisodes()
                     }
-                } else if let loadMoreError = store.loadMoreError {
-                    MacLibraryInlineErrorView(message: loadMoreError) {
-                        loadMore()
-                    }
-                } else if store.hasMore {
-                    MacLibraryLoadMoreButton(isLoading: store.isLoadingMore) {
-                        loadMore()
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, MarinerSpacing.xs)
+                } else {
+                    MacLibraryPageFooter(state: store.pageFooter, action: loadMore)
                 }
             }
         }

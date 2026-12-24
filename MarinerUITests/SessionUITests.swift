@@ -501,15 +501,14 @@ final class SessionUITests: XCTestCase {
         capture("Activity Loaded")
 
         let loadMore = app.buttons["Load more"]
+        XCTAssertFalse(loadMore.exists)
         reveal(loadMore, in: app, maxSwipes: 30)
-        loadMore.tap()
         requireElement(app.staticTexts[rejectedRequest])
-        requireElement(app.buttons["Try again"])
-        XCTAssertFalse(app.buttons["Load more"].exists)
+        XCTAssertFalse(app.buttons["Try again"].exists)
         requireElement(text(containing: "Library Scan 50", in: app))
         capture("Activity Pagination Error")
 
-        app.buttons["Try again"].tap()
+        loadMore.tap()
         requireElement(text(containing: "Playback Last Beacon", in: app))
         XCTAssertFalse(app.staticTexts[rejectedRequest].exists)
         XCTAssertFalse(app.buttons["Try again"].exists)

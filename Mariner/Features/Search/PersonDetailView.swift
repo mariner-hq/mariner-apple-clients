@@ -283,16 +283,8 @@ struct PersonDetailView: View {
                 }
             }
         }
-        if let error = personStore.creditsLoadMoreError {
-            MarinerInlineErrorView(message: error) {
-                Task { await personStore.loadMoreCredits(personId: personId, client: client) }
-            }
-        } else if personStore.creditsHasMore {
-            LoadMoreButton(isLoading: personStore.creditsIsLoadingMore) {
-                Task { await personStore.loadMoreCredits(personId: personId, client: client) }
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.top, MarinerSpacing.xs)
+        MarinerPageFooter(state: personStore.creditsPageFooter) {
+            Task { await personStore.loadMoreCredits(personId: personId, client: client) }
         }
     }
 

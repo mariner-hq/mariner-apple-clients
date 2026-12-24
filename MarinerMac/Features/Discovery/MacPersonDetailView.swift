@@ -285,13 +285,7 @@ struct MacPersonDetailView: View {
             client: session.client,
             onOpen: onOpen
         )
-        if let loadMoreError = credits.loadMoreError {
-            MacLibraryInlineErrorView(message: loadMoreError, retry: loadMoreCredits)
-        } else if credits.hasMore {
-            MacLibraryLoadMoreButton(isLoading: credits.isLoadingMore, action: loadMoreCredits)
-                .frame(maxWidth: .infinity)
-                .padding(.top, MarinerSpacing.xs)
-        }
+        MacLibraryPageFooter(state: credits.pageFooter, action: loadMoreCredits)
     }
 
     private func loadPage() async {

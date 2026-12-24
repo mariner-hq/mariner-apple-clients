@@ -41,7 +41,7 @@ private struct RepresentativeScreen: View {
                 .frame(width: 120)
                 VStack(alignment: .leading, spacing: 10) {
                     FavoriteButton(isFavorite: true, isUpdating: false, action: {})
-                    LoadMoreButton(isLoading: false, action: {})
+                    MarinerPageFooter(state: .failed(strings.errors.requestRejected), action: {})
                 }
             }
         }

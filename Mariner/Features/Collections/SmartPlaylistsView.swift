@@ -236,17 +236,8 @@ struct SmartPlaylistDetailView: View {
                     }
                 }
             }
-            if let error = store.loadMoreError {
-                MarinerInlineErrorView(message: error) {
-                    Task { await store.loadMore(client: client) }
-                }
-                .padding(.top, MarinerSpacing.sm)
-            } else if store.hasMore {
-                LoadMoreButton(isLoading: store.isLoadingMore) {
-                    Task { await store.loadMore(client: client) }
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.top, MarinerSpacing.md)
+            MarinerPageFooter(state: store.pageFooter) {
+                Task { await store.loadMore(client: client) }
             }
         }
     }
