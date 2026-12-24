@@ -2727,8 +2727,9 @@ class LaneIsolationTests(unittest.TestCase):
                 list(JOURNEYS),
             )
             self.assertEqual(info["loaded"], len(selected))
-            for journey in selected:
-                self.assertEqual(timings[journey], 1.5)
+            for record in evidence["journeys"]:
+                self.assertEqual(record["elapsed_seconds"], 1.5)
+                self.assertEqual(timings[record["journey"]], 1.234)
             rendered = stream.getvalue()
             self.assertIn("lanes=2", rendered)
             self.assertIn("UI evidence:", rendered)
@@ -2843,13 +2844,14 @@ class LaneIsolationTests(unittest.TestCase):
 
 
 class SecondaryPrebootTests(unittest.TestCase):
-    def test_preboot_disabled_by_default_and_skipped_without_lane_one(self):
+    def test_preboot_can_be_disabled_and_is_skipped_without_lane_one(self):
         selected = list(JOURNEYS[:2])
         with tempfile.TemporaryDirectory() as temp:
             env = temp_ui_environment(
                 temp,
                 MARINER_UI_LANES="2",
                 MARINER_UI_TESTS=",".join(selected),
+                MARINER_UI_PREBOOT="0",
             )
             runtime = FakeUiRuntime()
             with patch.dict(
@@ -2881,7 +2883,6 @@ class SecondaryPrebootTests(unittest.TestCase):
                 temp,
                 MARINER_UI_LANES="1",
                 MARINER_UI_TESTS=JOURNEYS[0],
-                MARINER_UI_PREBOOT="1",
             )
             runtime = FakeUiRuntime()
             with patch.dict(

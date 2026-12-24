@@ -377,7 +377,11 @@ deletion on exit. `MARINER_UI_LANES` defaults to two. The harness builds
 and enumerates once per job and checks each result bundle with `xcresulttool`.
 With multiple lanes the planner starts each simulator with its shortest
 estimated case to leave room for cold launch within the normal timeout.
-Serial runs keep the requested order. Timing history only affects scheduling.
+Serial runs keep the requested order. Timing history uses XCTest case
+durations, excluding runner startup, and only affects scheduling. The
+secondary simulator boots during compilation and discovery by default.
+Set `MARINER_UI_PREBOOT=0` to diagnose startup contention. Each journey
+still performs its own app and Keychain reset.
 UI evidence counts completed XCTest durations for both passes and failures.
 `process_overhead_seconds` measures invocation time outside those cases.
 `unattributed_seconds` covers invocations without a usable duration, such as

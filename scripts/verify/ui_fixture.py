@@ -4345,13 +4345,13 @@ PREBOOT_OUTPUT_TAIL_CHARS = 512
 
 
 def preboot_requested(environment=None):
-    """Return whether the opt-in secondary-lane preboot is enabled."""
+    """Boot the second simulator during discovery unless explicitly disabled."""
     environment = os.environ if environment is None else environment
-    return str(environment.get(PREBOOT_ENV, "")).strip() == "1"
+    return str(environment.get(PREBOOT_ENV, "1")).strip() == "1"
 
 
 class SecondaryLanePreboot:
-    """Opt-in bounded preboot for the owned lane 1 simulator.
+    """Bounded preboot for the owned lane 1 simulator.
 
     One background worker boots lane 1 while build and enumeration run on
     lane 0. Lane 1 joins it before its first reset; teardown cancels and joins
@@ -5991,8 +5991,10 @@ def _run_body(cancel_event, stop_event, signal_received):
         }
     history_pending = None
     if not timings_info.get("disabled"):
+        # Simulator and runner startup belong to the lane, not the journey
+        # that happened to run first. Keep full invocation durations in evidence.
         durations = {
-            record["journey"]: record["elapsed_seconds"]
+            record["journey"]: record["xctest_seconds"]
             for lane in lanes
             for record in lane["records"]
             if record["status"] == "passed"
