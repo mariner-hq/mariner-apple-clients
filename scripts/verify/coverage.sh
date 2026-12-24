@@ -5,21 +5,117 @@ ensure_xcode
 
 log="$LOGS/coverage-xctest.log"
 report="$LOGS/coverage-report.txt"
+# Keep the instrumented suite on its own reusable scratch root so alternating
+# kit-test and coverage runs do not invalidate each other's build cache.
+scratch="$ROOT/.build/swiftpm/coverage"
 mkdir -p "$LOGS"
+# Clear stale report evidence before discovery so a discovery failure cannot
+# leave an older report behind.
+rm -f "$report"
 minimum="${MARINER_MIN_LINE_COVERAGE:-90}"
 if ! python3 -c 'import sys; from decimal import Decimal; sys.exit(not 90 <= Decimal(sys.argv[1]) <= 100)' "$minimum" 2>/dev/null; then
   echo "ERROR: MARINER_MIN_LINE_COVERAGE must be between 90 and 100" >&2
   exit 1
 fi
 
-if ! swift test --package-path Packages/MarinerKit --enable-code-coverage >"$log" 2>&1; then
+# Resolve the binary directory with the same toolchain, debug build mode and
+# scratch root as the test run so codecov evidence comes from this scratch.
+if ! bin_path="$(swift build --package-path Packages/MarinerKit --scratch-path "$scratch" --configuration debug --show-bin-path)"; then
+  echo "ERROR: could not resolve the coverage build path" >&2
+  exit 1
+fi
+
+# Validate the canonical output and codecov paths before removing anything,
+# then remove only generated profile files inside the scratch root.
+if ! bin_path="$(python3 - "$scratch" "$bin_path" <<'PY'
+import os
+import stat
+import sys
+
+scratch_arg, bin_arg = sys.argv[1], sys.argv[2]
+
+def fail(reason):
+    print(
+        f"ERROR: invalid coverage build path {bin_arg!r}: {reason}",
+        file=sys.stderr,
+    )
+    raise SystemExit(1)
+
+if not bin_arg or "\n" in bin_arg or "\r" in bin_arg:
+    fail("must be a single nonempty path")
+if not os.path.isabs(bin_arg):
+    fail("must be absolute")
+parts = bin_arg.split("/")
+if parts[0] != "" or any(part in ("", ".", "..") for part in parts[1:]):
+    fail("must not contain traversal or empty components")
+
+scratch_real = os.path.realpath(scratch_arg)
+bin_real = os.path.realpath(bin_arg)
+
+def inside_scratch(path):
+    try:
+        return os.path.commonpath([scratch_real, path]) == scratch_real
+    except ValueError:
+        return False
+
+if not inside_scratch(bin_real) or bin_real == scratch_real:
+    fail("resolves outside the coverage scratch root")
+if os.path.islink(bin_arg):
+    fail("output path must not be a symlink")
+
+codecov_arg = os.path.join(bin_real, "codecov")
+if os.path.islink(codecov_arg):
+    fail("codecov directory must not be a symlink")
+codecov_real = os.path.realpath(codecov_arg)
+if not inside_scratch(codecov_real) or codecov_real == scratch_real:
+    fail("codecov directory resolves outside the coverage scratch root")
+if os.path.dirname(codecov_real) != bin_real:
+    fail("codecov directory must be a direct child of the output path")
+
+if os.path.lexists(codecov_real):
+    mode = os.lstat(codecov_real).st_mode
+    if not stat.S_ISDIR(mode):
+        fail("codecov path is not a directory")
+    for name in sorted(os.listdir(codecov_real)):
+        if not (
+            name in ("default.profdata", "default.profraw")
+            or name.endswith(".profdata")
+            or name.endswith(".profraw")
+        ):
+            continue
+        candidate = os.path.join(codecov_real, name)
+        candidate_mode = os.lstat(candidate).st_mode
+        if stat.S_ISLNK(candidate_mode):
+            if not inside_scratch(os.path.realpath(candidate)):
+                fail(f"profile file {name!r} escapes the coverage scratch root")
+            fail(f"profile file {name!r} must not be a symlink")
+        if not stat.S_ISREG(candidate_mode):
+            fail(f"profile path {name!r} is not a regular file")
+        try:
+            os.unlink(candidate)
+        except OSError as error:
+            fail(f"could not remove stale profile {name!r}: {error}")
+
+print(bin_real)
+PY
+)"; then
+  exit 1
+fi
+case "$bin_path" in
+  ""|/|*$'\n'*)
+    echo "ERROR: invalid coverage build path: '$bin_path'" >&2
+    exit 1
+    ;;
+esac
+binary="$bin_path/MarinerKitTests.xctest/Contents/MacOS/MarinerKitTests"
+profile="$bin_path/codecov/default.profdata"
+
+if ! swift test --package-path Packages/MarinerKit --enable-code-coverage --scratch-path "$scratch" --configuration debug >"$log" 2>&1; then
   tail -100 "$log" >&2
   echo "ERROR: coverage test run failed (log: $log)" >&2
   exit 1
 fi
-
-binary="Packages/MarinerKit/.build/out/Products/Debug/MarinerKitTests.xctest/Contents/MacOS/MarinerKitTests"
-profile="Packages/MarinerKit/.build/out/Products/Debug/codecov/default.profdata"
+require_swift_testing_summary "$log" "coverage"
 require_file "$binary"
 require_file "$profile"
 

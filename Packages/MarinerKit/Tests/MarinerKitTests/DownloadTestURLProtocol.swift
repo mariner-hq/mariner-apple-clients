@@ -38,7 +38,7 @@ final class DownloadTestGate: @unchecked Sendable {
 /// response and controllable chunks on the loading run loop, can pause or
 /// stall mid-body, and records stop/cancellation callbacks so tests prove the
 /// underlying URLSession task was cancelled.
-final class DownloadTestURLProtocol: URLProtocol, @unchecked Sendable {
+final class DownloadTestURLProtocol: URLProtocol {
     struct Plan: Sendable {
         var status: Int = 200
         var headers: [String: String]? = nil
@@ -112,7 +112,16 @@ final class DownloadTestURLProtocol: URLProtocol, @unchecked Sendable {
 
     private static let registry = Registry()
 
+    // URLProtocol callbacks belong on the original loading run loop. The
+    // background driver only hands Sendable delivery actions to this
+    // run-loop-confined wrapper, which owns the non-Sendable protocol object.
     fileprivate final class PendingStep: @unchecked Sendable {
+        enum Action: Sendable {
+            case response(DownloadTestURLProtocol.Plan, bodyCount: Int)
+            case chunk(Data)
+            case complete
+        }
+
         let runLoop = RunLoop.current
         let owner: DownloadTestURLProtocol
 
@@ -120,9 +129,18 @@ final class DownloadTestURLProtocol: URLProtocol, @unchecked Sendable {
             self.owner = owner
         }
 
-        func schedule(_ block: @escaping @Sendable (DownloadTestURLProtocol) -> Void) {
-            runLoop.perform { [owner] in
-                block(owner)
+        func schedule(_ action: Action, ownerID: ObjectIdentifier) {
+            runLoop.perform { [self] in
+                let owner = self.owner
+                guard ObjectIdentifier(owner) == ownerID else { return }
+                switch action {
+                case .response(let plan, let bodyCount):
+                    owner.deliverResponse(plan, bodyCount: bodyCount)
+                case .chunk(let chunk):
+                    owner.deliverChunk(chunk)
+                case .complete:
+                    owner.completeDelivery()
+                }
             }
         }
     }
@@ -178,7 +196,7 @@ final class DownloadTestURLProtocol: URLProtocol, @unchecked Sendable {
             chunks = body.isEmpty ? [] : [body]
         }
         let driver = DeliveryDriver(
-            owner: self,
+            ownerID: ObjectIdentifier(self),
             pending: pending,
             plan: resolved,
             chunks: chunks,
@@ -239,21 +257,21 @@ final class DownloadTestURLProtocol: URLProtocol, @unchecked Sendable {
     }
 }
 
-private final class DeliveryDriver: @unchecked Sendable {
-    let owner: DownloadTestURLProtocol?
+private struct DeliveryDriver: Sendable {
+    let ownerID: ObjectIdentifier
     let pending: DownloadTestURLProtocol.PendingStep
     let plan: DownloadTestURLProtocol.Plan
     let chunks: [Data]
     let bodyCount: Int
 
     init(
-        owner: DownloadTestURLProtocol,
+        ownerID: ObjectIdentifier,
         pending: DownloadTestURLProtocol.PendingStep,
         plan: DownloadTestURLProtocol.Plan,
         chunks: [Data],
         bodyCount: Int
     ) {
-        self.owner = owner
+        self.ownerID = ownerID
         self.pending = pending
         self.plan = plan
         self.chunks = chunks
@@ -267,16 +285,12 @@ private final class DeliveryDriver: @unchecked Sendable {
         if let beforeResponse = currentPlan.beforeResponse {
             await beforeResponse.wait()
         }
-        guard !Task.isCancelled, owner != nil else { return }
+        guard !Task.isCancelled else { return }
         if currentPlan.startDelay > .zero {
             do { try await Task.sleep(for: currentPlan.startDelay) } catch { return }
         }
         guard !Task.isCancelled else { return }
-        guard let firstOwner = owner else { return }
-        pending.schedule { liveOwner in
-            guard liveOwner === firstOwner else { return }
-            liveOwner.deliverResponse(currentPlan, bodyCount: count)
-        }
+        pending.schedule(.response(currentPlan, bodyCount: count), ownerID: ownerID)
         for (index, chunk) in currentChunks.enumerated() {
             if let chunkGate = currentPlan.chunkGates[index] {
                 await chunkGate.wait()
@@ -293,22 +307,14 @@ private final class DeliveryDriver: @unchecked Sendable {
                 do { try await Task.sleep(for: currentPlan.chunkDelay) } catch { return }
             }
             guard !Task.isCancelled else { return }
-            guard let loopOwner = owner else { return }
-            pending.schedule { liveOwner in
-                guard liveOwner === loopOwner else { return }
-                liveOwner.deliverChunk(chunk)
-            }
+            pending.schedule(.chunk(chunk), ownerID: ownerID)
         }
         if currentPlan.stallAfterChunks == currentChunks.count {
             do { try await Task.sleep(for: .seconds(60)) } catch { return }
             return
         }
         guard !Task.isCancelled else { return }
-        guard let finalOwner = owner else { return }
-        pending.schedule { liveOwner in
-            guard liveOwner === finalOwner else { return }
-            liveOwner.completeDelivery()
-        }
+        pending.schedule(.complete, ownerID: ownerID)
     }
 }
 

@@ -116,6 +116,50 @@ struct SmartPlaylistRuleModelTests {
         )
     }
 
+    @Test("invalid Mariner score 150 omits the preview filter and 90 compiles the exact valid filter")
+    func previewFilterDropsOutOfRangeMarinerScore() throws {
+        var draft = SmartPlaylistDraft(nil)
+        draft.addClause(toGroup: draft.rootGroupID, field: .marinerScore)
+        let clauseID = try #require(lastClauseID(in: draft))
+        draft.updateClause(
+            id: clauseID,
+            clause: SmartPlaylistRuleClause(
+                field: .marinerScore,
+                filterOperator: .gte,
+                value: .float(150)
+            )
+        )
+        #expect(draft.previewRules == nil)
+        #expect(draft.compiledRules == nil)
+        #expect(draft.rules == .null)
+
+        draft.updateClause(
+            id: clauseID,
+            clause: SmartPlaylistRuleClause(
+                field: .marinerScore,
+                filterOperator: .gte,
+                value: .float(90)
+            )
+        )
+        let expected = JSONValue.object([
+            "kind": .string("group"),
+            "conjunction": .string("and"),
+            "children": .array([
+                .object([
+                    "kind": .string("clause"),
+                    "field": .string("mariner_score"),
+                    "operator": .string("gte"),
+                    "value": .object([
+                        "type": .string("float"),
+                        "value": .number(90),
+                    ]),
+                ]),
+            ]),
+        ])
+        #expect(draft.previewRules == expected)
+        #expect(draft.rules == expected)
+    }
+
     @Test("group nesting stops exactly at the server depth boundary")
     func groupDepthBoundary() throws {
         var draft = SmartPlaylistDraft(nil)
