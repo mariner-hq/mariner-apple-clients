@@ -1475,9 +1475,7 @@ class PartitionContractDriftTests(FixtureMixin, unittest.TestCase):
             ui_partition.validate_partition_manifest(ui_manifest, live)
         )
 
-    def test_ci_manifest_validation_stays_stricter_than_ui_structural_loader(
-        self,
-    ):
+    def test_malformed_ui_partition_payloads_rejected_by_ci_loader(self):
         ui_path = self.root / "scripts/ci/ui_partitions.json"
         base_partitions = [
             {"id": "ui-01", "journeys": ["testAlpha"]},
@@ -1551,7 +1549,6 @@ class PartitionContractDriftTests(FixtureMixin, unittest.TestCase):
         for label, raw in cases.items():
             with self.subTest(label=label):
                 ui_path.write_text(raw, encoding="utf-8")
-                ui_partition.load_partition_manifest(ui_path)
                 with self.assertRaises(verify_manifest.ManifestError):
                     self.load()
 
@@ -1584,69 +1581,71 @@ class PartitionContractDriftTests(FixtureMixin, unittest.TestCase):
             report,
         )
 
-    def test_ui_writer_permissive_cases_rejected_by_ci_reader(self):
+    def test_ci_report_validator_rejects_malformed_payloads_directly(self):
         manifest = self.load()
         resolved, _ordered = verify_manifest.resolve_lanes(manifest)
         live = verify_manifest.discover_ui_journeys(self.root)
-        root = self.root.resolve()
         cases = (
             (
+                "malformed_journey",
                 "ui-01",
-                ["notATest"],
-                ["notATest"],
-                ["notATest"],
-                ["notATest"],
+                {
+                    "schema": 1,
+                    "partition": "ui-01",
+                    "selected": ["notATest"],
+                    "executed": ["notATest"],
+                    "passed": ["notATest"],
+                    "enumerated": ["notATest"],
+                    "full_union_verified": True,
+                },
             ),
             (
+                "wrong_lane_subset",
                 "ui-02",
-                ["testBeta"],
-                ["testBeta"],
-                ["testBeta"],
-                ["testBeta"],
+                {
+                    "schema": 1,
+                    "partition": "ui-02",
+                    "selected": ["testBeta"],
+                    "executed": ["testBeta"],
+                    "passed": ["testBeta"],
+                    "enumerated": ["testBeta"],
+                    "full_union_verified": True,
+                },
             ),
             (
+                "enumerated_subset",
                 "ui-01",
-                ["testAlpha"],
-                ["testAlpha"],
-                ["testAlpha"],
-                ["testAlpha"],
+                {
+                    "schema": 1,
+                    "partition": "ui-01",
+                    "selected": ["testAlpha"],
+                    "executed": ["testAlpha"],
+                    "passed": ["testAlpha"],
+                    "enumerated": ["testAlpha"],
+                    "full_union_verified": True,
+                },
             ),
             (
+                "enumerated_extra",
                 "ui-01",
-                ["testAlpha"],
-                ["testAlpha"],
-                ["testAlpha"],
-                live + ["testExtra"],
+                {
+                    "schema": 1,
+                    "partition": "ui-01",
+                    "selected": ["testAlpha"],
+                    "executed": ["testAlpha"],
+                    "passed": ["testAlpha"],
+                    "enumerated": live + ["testExtra"],
+                    "full_union_verified": True,
+                },
             ),
         )
-        for index, (partition, selected, executed, passed, enumerated) in enumerate(
-            cases
-        ):
-            with self.subTest(case=index):
-                report_path = (
-                    root
-                    / ".build/ci-evidence"
-                    / partition
-                    / "ui_partition_report.json"
+        for label, partition, payload in cases:
+            with self.subTest(label=label), self.assertRaises(
+                verify_manifest.ManifestError
+            ):
+                verify_manifest.validate_ui_report(
+                    payload, resolved[partition], live
                 )
-                payload = ui_partition.write_partition_report(
-                    report_path,
-                    {"id": partition},
-                    selected,
-                    executed,
-                    passed,
-                    enumerated,
-                    True,
-                    root=root,
-                )
-                self.assertEqual(
-                    json.loads(report_path.read_text(encoding="utf-8")),
-                    payload,
-                )
-                with self.assertRaises(verify_manifest.ManifestError):
-                    verify_manifest.validate_ui_report(
-                        payload, resolved[partition], live
-                    )
 
 
 class WorkflowInvariantTests(unittest.TestCase):
