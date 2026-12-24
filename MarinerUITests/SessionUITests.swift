@@ -1145,8 +1145,14 @@ final class SessionUITests: XCTestCase {
         requireElement(value2)
         reveal(value2, in: app)
         value2.tap()
-        value2.typeText("Orbit\n")
+        value2.typeText("Orbit")
+        requireFieldValue(value2, equals: "Orbit")
+        value2.typeText("\n")
+        requireFieldValue(value2, equals: "Orbit")
+        // Return does not edit the draft; require the exact settled preview
+        // count after submission and recheck the retained field value.
         requireElement(text(containing: "1 title matches", in: app))
+        requireFieldValue(value2, equals: "Orbit")
         let matchAny = app.buttons["Match mode, Match any"]
         reveal(matchAny, in: app)
         matchAny.tap()
@@ -2864,6 +2870,26 @@ final class SessionUITests: XCTestCase {
         XCTAssertTrue(
             poll(timeout: timeout, until: { element.exists }),
             "\(element)",
+            file: file,
+            line: line
+        )
+    }
+
+    // Wait for a field to hold an exact value and report the observed value on
+    // timeout so dropped or altered input is visible in failure evidence.
+    private func requireFieldValue(
+        _ field: XCUIElement,
+        equals expected: String,
+        timeout: TimeInterval = 2,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        let matched = poll(timeout: timeout) {
+            (field.value as? String) == expected
+        }
+        XCTAssertTrue(
+            matched,
+            "Expected field value '\(expected)', got '\(field.value as? String ?? "nil")' for \(field)",
             file: file,
             line: line
         )
