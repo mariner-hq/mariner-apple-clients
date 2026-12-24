@@ -85,23 +85,26 @@ class CoverageGateTests(unittest.TestCase):
         self.report = self.repo / "report.txt"
         self.bin = self.repo / "bin"
         self.bin.mkdir()
+        resolved = str(self.repo.resolve())
+        bin_dir = f"{resolved}/{BIN_DIR}"
+        profile_dir = f"{resolved}/{PROFILE.rsplit('/', 1)[0]}"
         self.write_command("xcodebuild", "#!/bin/sh\nexit 0\n")
         self.write_command(
             "swift",
-            """#!/bin/sh
-case "${1:-}" in
+            f"""#!/bin/sh
+case "${{1:-}}" in
   build)
     if [ -n "$FAKE_SWIFT_LOG" ]; then
       printf '%s\\n' "$*" >> "$FAKE_SWIFT_LOG"
     fi
-    if [ "${FAKE_SWIFT_BUILD_FAIL:-0}" = "1" ]; then
+    if [ "${{FAKE_SWIFT_BUILD_FAIL:-0}}" = "1" ]; then
       echo "fake build discovery failure" >&2
       exit 1
     fi
-    if [ -n "${FAKE_SWIFT_BUILD_PATH:-}" ]; then
+    if [ -n "${{FAKE_SWIFT_BUILD_PATH:-}}" ]; then
       printf '%s\\n' "$FAKE_SWIFT_BUILD_PATH"
     else
-      printf '%s\\n' "$(pwd -P)/.build/swiftpm/coverage/out/Products/Debug"
+      printf '%s\\n' "{bin_dir}"
     fi
     exit 0
     ;;
@@ -109,20 +112,19 @@ case "${1:-}" in
     if [ -n "$FAKE_SWIFT_LOG" ]; then
       printf '%s\\n' "$*" >> "$FAKE_SWIFT_LOG"
     fi
-    if [ "${FAKE_SWIFT_FAIL:-0}" = "1" ]; then
+    if [ "${{FAKE_SWIFT_FAIL:-0}}" = "1" ]; then
       echo "fake swift test failure"
       exit 1
     fi
     case " $* " in
       *" --enable-code-coverage "*)
-        if [ "${FAKE_SWIFT_SKIP_PROFILE:-0}" != "1" ]; then
-          profile_dir="$(pwd -P)/.build/swiftpm/coverage/out/Products/Debug/codecov"
-          mkdir -p "$profile_dir"
-          printf 'profile\\n' > "$profile_dir/default.profdata"
+        if [ "${{FAKE_SWIFT_SKIP_PROFILE:-0}}" != "1" ]; then
+          [ -d "{profile_dir}" ] || mkdir -p "{profile_dir}"
+          printf 'profile\\n' > "{profile_dir}/default.profdata"
         fi
         ;;
     esac
-    if [ -n "${FAKE_SWIFT_SUMMARY:-}" ]; then
+    if [ -n "${{FAKE_SWIFT_SUMMARY:-}}" ]; then
       printf '%s\\n' "$FAKE_SWIFT_SUMMARY"
     else
       printf '%s\\n' "Test run with 1 test in 1 suite passed after 0.001 seconds."
@@ -146,7 +148,9 @@ if [ "${FAKE_XCRUN_FAIL:-0}" = "1" ]; then
   exit 1
 fi
 if [ -n "$FAKE_REPORT_FILE" ]; then
-  cat "$FAKE_REPORT_FILE"
+  while IFS= read -r line || [ -n "$line" ]; do
+    printf '%s\\n' "$line"
+  done < "$FAKE_REPORT_FILE"
 fi
 exit 0
 """,

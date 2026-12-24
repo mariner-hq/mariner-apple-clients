@@ -4,6 +4,7 @@ These tests use shell and Python stubs only: no simulator, Xcode, Swift
 toolchain or real build is started.
 """
 
+import hashlib
 import os
 from pathlib import Path
 import shutil
@@ -56,23 +57,28 @@ if [ "${1:-}" = "-version" ]; then
   exit 0
 fi
 printf '%s\\n' "$*" >> "$FIXTURE_XCODEBUILD_ARGS"
+scheme=""
 derived=""
 previous=""
 for argument in "$@"; do
-  if [ "$previous" = "-derivedDataPath" ]; then
+  if [ "$previous" = "-scheme" ]; then
+    scheme="$argument"
+  elif [ "$previous" = "-derivedDataPath" ]; then
     derived="$argument"
   fi
   previous="$argument"
 done
-if [ -n "$derived" ]; then
+if [ "$scheme" = "MarinerMac" ] && [ -n "$derived" ] && [ ! -x "$derived/Build/Products/Debug/MarinerMac.app/Contents/MacOS/MarinerMac" ]; then
   mkdir -p "$derived/Build/Products/Debug/MarinerMac.app/Contents/MacOS"
   printf '#!/bin/sh\\nexit 0\\n' > "$derived/Build/Products/Debug/MarinerMac.app/Contents/MacOS/MarinerMac"
   chmod +x "$derived/Build/Products/Debug/MarinerMac.app/Contents/MacOS/MarinerMac"
 fi
-cat "$FIXTURE_LOG"
+while IFS= read -r line || [ -n "$line" ]; do
+  printf '%s\\n' "$line"
+done < "$FIXTURE_LOG"
 exit "${FIXTURE_XCODEBUILD_STATUS:-0}"
 """)
-        self.write_stub("xcrun", """#!/bin/bash
+        self.write_stub("xcrun", """#!/bin/sh
 if [ "$1" = "swift" ]; then
   printf '%s\\n' "${FIXTURE_SESSION_STATE:-unlocked}"
   exit 0
@@ -111,30 +117,20 @@ case " $* " in
     exit 0
     ;;
   *" --entitlements "*)
-    if [ "${FIXTURE_BAD_ENTITLEMENTS:-0}" = 1 ]; then
-      cat <<'PLIST'
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-<key>com.apple.security.app-sandbox</key><true/>
-</dict></plist>
-PLIST
-    else
-      cat <<'PLIST'
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-<key>com.apple.security.app-sandbox</key><true/>
-<key>com.apple.security.network.client</key><true/>
-</dict></plist>
-PLIST
+    printf '%s\\n' '<?xml version="1.0" encoding="UTF-8"?>'
+    printf '%s\\n' '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">'
+    printf '%s\\n' '<plist version="1.0"><dict>'
+    printf '%s\\n' '<key>com.apple.security.app-sandbox</key><true/>'
+    if [ "${FIXTURE_BAD_ENTITLEMENTS:-0}" != 1 ]; then
+      printf '%s\\n' '<key>com.apple.security.network.client</key><true/>'
     fi
+    printf '%s\\n' '</dict></plist>'
     exit 0
     ;;
 esac
 exit 1
 """)
-        self.write_stub("xcodegen", """#!/bin/bash
+        self.write_stub("xcodegen", """#!/bin/sh
 if [ "${FIXTURE_XCODEGEN_FAIL:-0}" = 1 ]; then
   exit 7
 fi
@@ -144,9 +140,17 @@ if [ -e "$PWD/Mariner.xcodeproj" ]; then
 else
   echo absent > "$FIXTURE_XCODEGEN_PREEXISTING"
 fi
-ls -A "$PWD" > "$FIXTURE_XCODEGEN_LISTING"
+{
+  for entry in * .[!.]*; do
+    if [ -e "$entry" ] || [ -L "$entry" ]; then
+      printf '%s\\n' "$entry"
+    fi
+  done
+} > "$FIXTURE_XCODEGEN_LISTING"
 mkdir -p Mariner.xcodeproj
-cp "$FIXTURE_GENERATED_PBXPROJ" Mariner.xcodeproj/project.pbxproj
+while IFS= read -r line || [ -n "$line" ]; do
+  printf '%s\\n' "$line"
+done < "$FIXTURE_GENERATED_PBXPROJ" > Mariner.xcodeproj/project.pbxproj
 """)
 
     def write_stub(self, name, body):
@@ -217,14 +221,7 @@ cp "$FIXTURE_GENERATED_PBXPROJ" Mariner.xcodeproj/project.pbxproj
     def macos_test_derived(self, env):
         if env.get("GITHUB_ACTIONS") == "true":
             return self.root / ".build/DerivedDataMacTests"
-        digest = subprocess.check_output(
-            [
-                "bash", "-c",
-                'printf "%s" "$1" | shasum -a 256 | cut -c1-16',
-                "_", str(self.root),
-            ],
-            text=True,
-        ).strip()
+        digest = hashlib.sha256(str(self.root).encode("utf-8")).hexdigest()[:16]
         return self.home / "Library/Developer/Xcode/DerivedData" / f"MarinerMacTests-{digest}"
 
 
@@ -629,16 +626,16 @@ class ScopeListRegressionTests(unittest.TestCase):
     KIT_GATES = ["guards", "kit-test", "coverage"]
     MAC_GATES = ["guards", "macos-build", "macos-test"]
 
-    def setUp(self):
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        self.repo = Path(temp.name) / "root"
-        verify = self.repo / "scripts/verify"
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        cls.repo = Path(cls.temp.name) / "root"
+        verify = cls.repo / "scripts/verify"
         verify.mkdir(parents=True)
-        shutil.copy2(ROOT / "scripts/verify.sh", self.repo / "scripts/verify.sh")
+        shutil.copy2(ROOT / "scripts/verify.sh", cls.repo / "scripts/verify.sh")
         shutil.copy2(ROOT / "scripts/verify/lib.sh", verify / "lib.sh")
-        subprocess.run(["git", "init", "-q"], cwd=self.repo, check=True)
-        subprocess.run(["git", "add", "scripts"], cwd=self.repo, check=True)
+        subprocess.run(["git", "init", "-q"], cwd=cls.repo, check=True)
+        subprocess.run(["git", "add", "scripts"], cwd=cls.repo, check=True)
         subprocess.run(
             [
                 "git",
@@ -647,9 +644,13 @@ class ScopeListRegressionTests(unittest.TestCase):
                 "-c", "commit.gpgsign=false",
                 "commit", "-qm", "fixture",
             ],
-            cwd=self.repo,
+            cwd=cls.repo,
             check=True,
         )
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.temp.cleanup()
 
     def environment(self):
         env = dict(os.environ)
