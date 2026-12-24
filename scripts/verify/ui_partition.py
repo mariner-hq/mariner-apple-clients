@@ -3,11 +3,16 @@
 The CI workflow owns scripts/ci/ui_partitions.json and the cross-host
 aggregate. This module validates the partition manifest against the fixture
 registry and live Xcode enumeration, and writes the partition report
-atomically only after every fixture check passes.
+atomically only after every fixture check passes. All harness report writes
+and deletions are restricted to the canonical CI-only path
+.build/ci-evidence/<lane_id>/ui_partition_report.json without following
+symlinks or trusting arbitrary environment paths.
 """
 
 import json
 import os
+import re
+import stat
 import tempfile
 from pathlib import Path
 
@@ -18,6 +23,9 @@ DEFAULT_PARTITIONS_PATH = "scripts/ci/ui_partitions.json"
 PARTITIONS_SCHEMA = 1
 REPORT_SCHEMA = 1
 LOCAL_SELECTOR_ENVS = ("MARINER_UI_ONLY_TEST", "MARINER_UI_TESTS")
+LANE_ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
+CANONICAL_EVIDENCE_PARTS = (".build", "ci-evidence")
+CANONICAL_REPORT_NAME = "ui_partition_report.json"
 
 
 def _fail(message):
@@ -40,6 +48,177 @@ def _nonempty_id(value, label):
         f"{label} must be a non-empty string",
     )
     return value.strip()
+
+
+def _valid_lane_id(value):
+    return isinstance(value, str) and bool(LANE_ID_PATTERN.fullmatch(value))
+
+
+def _repository_root(root=None):
+    return Path(root).resolve() if root is not None else Path.cwd().resolve()
+
+
+def canonical_partition_report_path(lane_id, *, root=None):
+    _require(
+        _valid_lane_id(lane_id),
+        f"UI partition lane id is not a safe CI lane id: {lane_id!r}",
+    )
+    root_path = _repository_root(root)
+    return (
+        root_path
+        / CANONICAL_EVIDENCE_PARTS[0]
+        / CANONICAL_EVIDENCE_PARTS[1]
+        / lane_id
+        / CANONICAL_REPORT_NAME
+    )
+
+
+def _assert_safe_target_components(root_path, lane_id):
+    current = root_path
+    for part in (*CANONICAL_EVIDENCE_PARTS, lane_id):
+        current = current / part
+        try:
+            metadata = current.lstat()
+        except FileNotFoundError:
+            return
+        except OSError as error:
+            _fail(f"cannot inspect UI evidence path {current}: {error}")
+        _require(
+            not stat.S_ISLNK(metadata.st_mode)
+            and stat.S_ISDIR(metadata.st_mode),
+            f"unsafe UI evidence path component: {current}",
+        )
+    target = current / CANONICAL_REPORT_NAME
+    try:
+        metadata = target.lstat()
+    except FileNotFoundError:
+        return
+    except OSError as error:
+        _fail(f"cannot inspect UI partition report path {target}: {error}")
+    _require(
+        not stat.S_ISLNK(metadata.st_mode)
+        and stat.S_ISREG(metadata.st_mode),
+        f"unsafe UI partition report path: {target}",
+    )
+
+
+def validate_canonical_report_path(path, *, root=None, lane_id=None):
+    root_path = _repository_root(root)
+    candidate = Path(path)
+    if not candidate.is_absolute():
+        candidate = root_path / candidate
+    _require(
+        ".." not in candidate.parts,
+        f"UI partition report path must not contain '..': {path}",
+    )
+    candidate = Path(os.path.normpath(str(candidate)))
+    if lane_id is not None:
+        expected = canonical_partition_report_path(lane_id, root=root_path)
+        _require(
+            candidate == expected,
+            f"UI partition report path is not canonical for lane {lane_id}: {path}",
+        )
+        resolved_lane = lane_id
+    else:
+        try:
+            relative = candidate.relative_to(root_path)
+        except ValueError:
+            _fail(
+                f"UI partition report path is outside the checkout: {path}"
+            )
+        parts = relative.parts
+        _require(
+            len(parts) == 4
+            and parts[0] == CANONICAL_EVIDENCE_PARTS[0]
+            and parts[1] == CANONICAL_EVIDENCE_PARTS[1]
+            and parts[3] == CANONICAL_REPORT_NAME
+            and _valid_lane_id(parts[2]),
+            f"UI partition report path is not canonical: {path}",
+        )
+        resolved_lane = parts[2]
+    _assert_safe_target_components(root_path, resolved_lane)
+    return candidate
+
+
+def _ensure_safe_canonical_directory(root_path, lane_id):
+    current = root_path
+    for part in (*CANONICAL_EVIDENCE_PARTS, lane_id):
+        current = current / part
+        try:
+            metadata = current.lstat()
+        except FileNotFoundError:
+            try:
+                current.mkdir(mode=0o755)
+            except FileExistsError:
+                pass
+            except OSError as error:
+                _fail(f"cannot create UI evidence directory {current}: {error}")
+            try:
+                metadata = current.lstat()
+            except OSError as error:
+                _fail(f"cannot inspect UI evidence directory {current}: {error}")
+        except OSError as error:
+            _fail(f"cannot inspect UI evidence directory {current}: {error}")
+        _require(
+            not stat.S_ISLNK(metadata.st_mode)
+            and stat.S_ISDIR(metadata.st_mode),
+            f"unsafe UI evidence path component: {current}",
+        )
+    target = current / CANONICAL_REPORT_NAME
+    try:
+        metadata = target.lstat()
+    except FileNotFoundError:
+        return target
+    except OSError as error:
+        _fail(f"cannot inspect UI partition report path {target}: {error}")
+    _require(
+        not stat.S_ISLNK(metadata.st_mode)
+        and stat.S_ISREG(metadata.st_mode),
+        f"unsafe UI partition report path: {target}",
+    )
+    return target
+
+
+def remove_stale_report(path=None, *, root=None, lane_id=None):
+    _require(
+        path is not None,
+        "UI partition report path is required for safe removal",
+    )
+    target = validate_canonical_report_path(
+        path, root=root, lane_id=lane_id
+    )
+    try:
+        target.unlink()
+    except FileNotFoundError:
+        return False
+    except IsADirectoryError:
+        _fail(f"UI partition report path is a directory: {target}")
+    except OSError as error:
+        _fail(f"cannot remove stale UI partition report {target}: {error}")
+    return True
+
+
+def clear_stale_canonical_partition_report(environment, *, root=None):
+    """Remove only the validated CI canonical stale report when safe."""
+    if not _github_actions_environment(environment):
+        return None
+    raw_id = environment.get(PARTITION_ENV)
+    raw_report = environment.get(REPORT_ENV)
+    if not _valid_lane_id(raw_id):
+        return None
+    if not isinstance(raw_report, str) or not raw_report.strip():
+        return None
+    root_path = _repository_root(root)
+    expected = canonical_partition_report_path(raw_id, root=root_path)
+    candidate = Path(raw_report.strip())
+    if not candidate.is_absolute():
+        candidate = root_path / candidate
+    if ".." in candidate.parts:
+        return None
+    candidate = Path(os.path.normpath(str(candidate)))
+    if candidate != expected:
+        return None
+    return remove_stale_report(expected, root=root_path, lane_id=raw_id)
 
 
 def load_partition_manifest(path):
@@ -71,6 +250,11 @@ def load_partition_manifest(path):
         )
         partition_id = _nonempty_id(
             entry.get("id"), f"UI partition manifest entry {position} id"
+        )
+        _require(
+            _valid_lane_id(partition_id),
+            f"UI partition manifest entry {position} id is not a safe CI lane id: "
+            f"{partition_id!r}",
         )
         _require(
             partition_id not in seen_ids,
@@ -126,7 +310,7 @@ def validate_partition_manifest(manifest, registry_journeys):
     return True
 
 
-def parse_partition_config(environment, registry_journeys):
+def parse_partition_config(environment, registry_journeys, *, root=None):
     """Validate the dedicated internal CI partition mode and select one id."""
     raw_id = environment.get(PARTITION_ENV)
     raw_report = environment.get(REPORT_ENV)
@@ -153,10 +337,31 @@ def parse_partition_config(environment, registry_journeys):
     )
     partition_id = _nonempty_id(raw_id, PARTITION_ENV)
     _require(
+        _valid_lane_id(partition_id),
+        f"{PARTITION_ENV} must be a safe CI lane id: {partition_id!r}",
+    )
+    _require(
         isinstance(raw_report, str) and bool(raw_report.strip()),
         f"{PARTITION_ENV} requires a non-empty {REPORT_ENV} path",
     )
-    report_path = raw_report.strip()
+    root_path = _repository_root(root)
+    expected_report = canonical_partition_report_path(
+        partition_id, root=root_path
+    )
+    candidate = Path(raw_report.strip())
+    if not candidate.is_absolute():
+        candidate = root_path / candidate
+    _require(
+        ".." not in candidate.parts,
+        f"{REPORT_ENV} must not escape the canonical CI evidence path",
+    )
+    candidate = Path(os.path.normpath(str(candidate)))
+    _require(
+        candidate == expected_report,
+        f"{REPORT_ENV} must be the canonical CI report path "
+        f".build/ci-evidence/{partition_id}/ui_partition_report.json",
+    )
+    _assert_safe_target_components(root_path, partition_id)
     manifest_path = str(
         environment.get(PARTITIONS_FILE_ENV) or DEFAULT_PARTITIONS_PATH
     ).strip()
@@ -177,7 +382,7 @@ def parse_partition_config(environment, registry_journeys):
         "journeys": list(selected["journeys"]),
         "partitions": manifest["partitions"],
         "manifest_path": manifest_path,
-        "report_path": report_path,
+        "report_path": str(expected_report),
     }
 
 
@@ -211,25 +416,17 @@ def verify_partition_enumeration(config, enumerated_journeys, expected_journeys)
     return True
 
 
-def remove_stale_report(path):
-    target = Path(path)
-    try:
-        target.unlink()
-    except FileNotFoundError:
-        return False
-    except IsADirectoryError:
-        _fail(f"UI partition report path is a directory: {path}")
-    except OSError as error:
-        _fail(f"cannot remove stale UI partition report {path}: {error}")
-    return True
-
-
 def write_partition_report(path, config, selected, executed, passed, enumerated,
-                           full_union_verified):
+                           full_union_verified, *, root=None):
     """Write the exact CI partition report schema atomically after fixture checks."""
     _require(
         full_union_verified is True,
         "UI partition report requires verified full manifest and enumeration union",
+    )
+    root_path = _repository_root(root)
+    partition_id = config.get("id") if isinstance(config, dict) else None
+    target = validate_canonical_report_path(
+        path, root=root_path, lane_id=partition_id
     )
     selected = list(selected)
     executed = list(executed)
@@ -262,15 +459,14 @@ def write_partition_report(path, config, selected, executed, passed, enumerated,
     )
     payload = {
         "schema": REPORT_SCHEMA,
-        "partition": config["id"],
+        "partition": partition_id,
         "selected": selected,
         "executed": executed,
         "passed": passed,
         "enumerated": sorted(enumerated),
         "full_union_verified": True,
     }
-    target = Path(path)
-    target.parent.mkdir(parents=True, exist_ok=True)
+    target = _ensure_safe_canonical_directory(root_path, partition_id)
     handle = tempfile.NamedTemporaryFile(
         "w",
         encoding="utf-8",

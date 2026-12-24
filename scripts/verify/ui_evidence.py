@@ -11,13 +11,18 @@ import json
 import math
 import os
 import re
+import stat
+import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 import ui_scheduler
 
 EVIDENCE_SCHEMA = 1
 EVIDENCE_KIND = "mariner-ui-evidence"
+XCRESULT_TOOL_TIMEOUT_ENV = "MARINER_UI_XCRESULT_TIMEOUT"
+DEFAULT_XCRESULT_TIMEOUT = 15.0
 
 
 class EvidenceError(RuntimeError):
@@ -458,8 +463,213 @@ def _validate_record(record, manifest, partition_label, lane_count):
     }
 
 
+def _xcresult_tool(args, bundle_path, timeout, label):
+    if (
+        isinstance(timeout, bool)
+        or not isinstance(timeout, (int, float))
+        or not math.isfinite(timeout)
+        or timeout <= 0
+    ):
+        _fail(f"{label} xcresulttool timeout must be a positive finite number")
+    command = [
+        "xcrun",
+        "xcresulttool",
+        "get",
+        "test-results",
+        args,
+        "--path",
+        str(bundle_path),
+        "--compact",
+    ]
+    try:
+        completed = subprocess.run(
+            command,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=float(timeout),
+            check=False,
+        )
+    except subprocess.TimeoutExpired as error:
+        _fail(f"{label} xcresulttool {args} timed out after {timeout:g}s")
+    except OSError as error:
+        _fail(f"{label} xcresulttool {args} failed to start: {error}")
+    if completed.returncode != 0:
+        detail = (completed.stderr or completed.stdout or "").strip()
+        message = (
+            f"{label} xcresulttool {args} exited with status "
+            f"{completed.returncode}"
+        )
+        if detail:
+            message += f": {detail}"
+        _fail(message)
+    try:
+        payload = json.loads(completed.stdout)
+    except (TypeError, ValueError) as error:
+        _fail(f"{label} xcresulttool {args} returned invalid JSON: {error}")
+    _require(
+        isinstance(payload, dict),
+        f"{label} xcresulttool {args} output must be a JSON object",
+    )
+    return payload
+
+
+def _xcresult_summary_counts(summary, expected_count, label):
+    _require(
+        summary.get("result") == "Passed",
+        f"{label} xcresult summary result is not Passed: {summary.get('result')!r}",
+    )
+    for field in ("totalTestCount", "passedTests", "failedTests", "skippedTests"):
+        value = summary.get(field)
+        _require(
+            _is_int(value) and value >= 0,
+            f"{label} xcresult summary missing or invalid {field}",
+        )
+    if "expectedFailures" in summary:
+        value = summary["expectedFailures"]
+        _require(
+            _is_int(value) and value == 0,
+            f"{label} xcresult summary reports unexpected failures: {value}",
+        )
+    if "testFailures" in summary:
+        value = summary["testFailures"]
+        _require(
+            isinstance(value, list) and not value,
+            f"{label} xcresult summary reports testFailures",
+        )
+    _require(
+        summary["totalTestCount"] == expected_count,
+        f"{label} xcresult summary totalTestCount {summary['totalTestCount']} "
+        f"does not match expected {expected_count}",
+    )
+    _require(
+        summary["passedTests"] == expected_count,
+        f"{label} xcresult summary passedTests {summary['passedTests']} "
+        f"does not match expected {expected_count}",
+    )
+    _require(
+        summary["failedTests"] == 0,
+        f"{label} xcresult summary reports {summary['failedTests']} failed tests",
+    )
+    _require(
+        summary["skippedTests"] == 0,
+        f"{label} xcresult summary reports {summary['skippedTests']} skipped tests",
+    )
+
+
+def _xcresult_test_cases(payload, label):
+    nodes = payload.get("testNodes")
+    _require(
+        isinstance(nodes, list) and bool(nodes),
+        f"{label} xcresult test report has no test nodes",
+    )
+    cases = []
+
+    def walk(value):
+        if isinstance(value, list):
+            for child in value:
+                walk(child)
+            return
+        if not isinstance(value, dict):
+            return
+        if value.get("nodeType") == "Test Case":
+            candidates = []
+            for field in ("name", "nodeIdentifier", "nodeIdentifierURL"):
+                text = value.get(field)
+                if not isinstance(text, str):
+                    continue
+                match = re.search(r"(test[A-Za-z0-9_]+)(?:\(\))?$", text)
+                if match:
+                    candidates.append(match.group(1))
+            _require(
+                len(set(candidates)) == 1,
+                f"{label} xcresult test case has ambiguous or invalid identity",
+            )
+            result = value.get("result")
+            _require(
+                isinstance(result, str) and bool(result),
+                f"{label} xcresult test case {candidates[0]} has no result",
+            )
+            cases.append((candidates[0], result))
+        children = value.get("children")
+        if isinstance(children, list):
+            for child in children:
+                walk(child)
+
+    walk(nodes)
+    return cases
+
+
+def validate_xcresult_bundle(bundle_path, expected_journeys, *,
+                             timeout=DEFAULT_XCRESULT_TIMEOUT):
+    """Verify bundle test identity and passing counts with bounded xcresulttool."""
+    expected = list(expected_journeys)
+    _require(
+        expected
+        and all(isinstance(item, str) and bool(item) for item in expected),
+        "xcresult validation requires expected journey names",
+    )
+    _require(
+        len(set(expected)) == len(expected),
+        "xcresult validation expected journeys contain duplicates",
+    )
+    bundle = Path(bundle_path)
+    try:
+        metadata = bundle.lstat()
+    except OSError as error:
+        _fail(f"missing result bundle {bundle}: {error}")
+    _require(
+        not stat.S_ISLNK(metadata.st_mode) and stat.S_ISDIR(metadata.st_mode),
+        f"result bundle is not a real directory: {bundle}",
+    )
+    _require(
+        any(bundle.iterdir()),
+        f"empty result bundle: {bundle}",
+    )
+    started = time.monotonic()
+    summary_payload = _xcresult_tool(
+        "summary", bundle, timeout, f"Result bundle {bundle.name}"
+    )
+    _xcresult_summary_counts(
+        summary_payload, len(expected), f"Result bundle {bundle.name}"
+    )
+    tests_payload = _xcresult_tool(
+        "tests", bundle, timeout, f"Result bundle {bundle.name}"
+    )
+    cases = _xcresult_test_cases(tests_payload, f"Result bundle {bundle.name}")
+    identities = [name for name, _ in cases]
+    _require(
+        len(identities) == len(expected),
+        f"result bundle {bundle.name} reported {len(identities)} tests, "
+        f"expected {len(expected)}",
+    )
+    duplicates = sorted({name for name in identities if identities.count(name) > 1})
+    _require(
+        not duplicates,
+        f"result bundle {bundle.name} contains duplicate tests: {duplicates}",
+    )
+    missing = sorted(set(expected) - set(identities))
+    extra = sorted(set(identities) - set(expected))
+    _require(
+        not missing and not extra,
+        f"result bundle {bundle.name} test identity mismatch: "
+        f"missing={missing} extra={extra}",
+    )
+    for name, result in cases:
+        _require(
+            result == "Passed",
+            f"result bundle {bundle.name} test {name} result is {result!r}, not Passed",
+        )
+    return {
+        "journey_count": len(expected),
+        "elapsed_seconds": time.monotonic() - started,
+        "summary": summary_payload,
+    }
+
+
 def validate_run_evidence(evidence, expected_manifest, *, require_passed=True,
-                          require_complete=None, root=None, require_files=False):
+                          require_complete=None, root=None, require_files=False,
+                          xcresult_timeout=DEFAULT_XCRESULT_TIMEOUT):
     """Validate one invocation's evidence; return normalized summary data."""
     manifest, timing_model = _validate_manifest(evidence, expected_manifest)
     partition = _validate_partition_block(evidence, manifest)
@@ -614,6 +824,7 @@ def validate_run_evidence(evidence, expected_manifest, *, require_passed=True,
                 set(records) == set(manifest["journeys"]),
                 "complete full verification evidence must cover every manifest journey",
             )
+    xcresult_validation_seconds = 0.0
     if require_files:
         root_path = Path(root) if root is not None else Path(".")
         for journey, record in records.items():
@@ -649,15 +860,15 @@ def validate_run_evidence(evidence, expected_manifest, *, require_passed=True,
             bundle_path = Path(record["result_bundle"]["path"])
             if not bundle_path.is_absolute():
                 bundle_path = root_path / bundle_path
-            _require(
-                bundle_path.is_dir(),
-                f"missing result bundle directory for {journey}: "
-                f"{record['result_bundle']['path']}",
-            )
-            _require(
-                any(bundle_path.iterdir()),
-                f"empty result bundle for {journey}: {record['result_bundle']['path']}",
-            )
+            try:
+                bundle_validation = validate_xcresult_bundle(
+                    bundle_path, [journey], timeout=xcresult_timeout
+                )
+            except EvidenceError as error:
+                _fail(
+                    f"result bundle validation failed for {journey}: {error}"
+                )
+            xcresult_validation_seconds += bundle_validation["elapsed_seconds"]
     return {
         "run_id": evidence["run_id"],
         "schema": EVIDENCE_SCHEMA,
@@ -673,6 +884,7 @@ def validate_run_evidence(evidence, expected_manifest, *, require_passed=True,
         "bundle_paths": bundle_paths,
         "output_paths": output_paths,
         "latency": timing,
+        "xcresult_validation_seconds": round(xcresult_validation_seconds, 3),
     }
 
 

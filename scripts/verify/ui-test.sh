@@ -1,6 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
+
+clear_canonical_partition_report() {
+  python3 -B scripts/verify/ui_fixture.py --clear-canonical-partition-report >/dev/null 2>&1
+}
+if ! clear_canonical_partition_report; then
+  echo "ERROR: refused unsafe canonical partition report path" >&2
+  exit 1
+fi
 ensure_xcode
 
 log="$LOGS/ui-test-xcodebuild.log"
@@ -22,6 +30,7 @@ else
   child_pid=""
 fi
 if [ "$status" -ne 0 ]; then
+  clear_canonical_partition_report || true
   if [ ! -t 1 ]; then
     tail -80 "$log" >&2
   fi
@@ -30,9 +39,7 @@ if [ "$status" -ne 0 ]; then
 fi
 warnings="$(grep -E ' warning: ' "$log" | grep -v 'AppIntents.framework' || true)"
 if [ -n "$warnings" ]; then
-  if [ -n "${MARINER_UI_PARTITION_REPORT:-}" ] && [ -f "$MARINER_UI_PARTITION_REPORT" ]; then
-    rm -f -- "$MARINER_UI_PARTITION_REPORT"
-  fi
+  clear_canonical_partition_report || true
   echo "$warnings" >&2
   exit 1
 fi

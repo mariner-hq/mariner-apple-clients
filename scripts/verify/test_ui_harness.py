@@ -150,6 +150,10 @@ class SelectionTests(unittest.TestCase):
             {"MARINER_UI_REQUIRE_ALL": "1", "MARINER_UI_ONLY_TEST": first},
             {"CI": "true", "MARINER_UI_ONLY_TEST": first},
             {"MARINER_UI_TESTS": first, "MARINER_UI_JOURNEY_TIMEOUT": "0"},
+            {"MARINER_UI_TESTS": first, "MARINER_UI_XCRESULT_TIMEOUT": "0"},
+            {"MARINER_UI_TESTS": first, "MARINER_UI_BUILD_TIMEOUT": "-1"},
+            {"MARINER_UI_TESTS": first, "MARINER_UI_ENUMERATION_TIMEOUT": "nan"},
+            {"MARINER_UI_TESTS": first, "MARINER_UI_CLEANUP_GRACE": "0"},
         ]
         for env in cases:
             with self.subTest(env=env), patch.dict(
@@ -1352,26 +1356,42 @@ class PartitionContractTests(unittest.TestCase):
         )
         return path
 
+    def canonical_report(self, root, partition="ui-01"):
+        return (
+            Path(root).resolve()
+            / ".build"
+            / "ci-evidence"
+            / partition
+            / "ui_partition_report.json"
+        )
+
     def environment(self, manifest, partition="ui-01", report=None, **extra):
-        temp_dir = Path(manifest).parent
+        temp_dir = Path(manifest).parent.resolve()
         env = {
             "GITHUB_ACTIONS": "true",
             "MARINER_UI_PARTITION": partition,
-            "MARINER_UI_PARTITION_REPORT": str(report or (temp_dir / "report.json")),
+            "MARINER_UI_PARTITION_REPORT": str(
+                report or self.canonical_report(temp_dir, partition)
+            ),
             "MARINER_UI_PARTITIONS_FILE": str(manifest),
         }
         env.update(extra)
         return env
 
-    def test_partition_manifest_requires_disjoint_complete_nonempty_union(self):
+    def test_partition_manifest_requires_safe_disjoint_complete_union(self):
         with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
             manifest_path = self.make_manifest(temp)
             config = ui_partition.parse_partition_config(
                 self.environment(manifest_path),
                 sorted(ui_fixture.JOURNEY_ACCOUNTS),
+                root=root,
             )
             self.assertEqual(config["id"], "ui-01")
             self.assertEqual(config["journeys"], list(JOURNEYS[:13]))
+            self.assertEqual(
+                config["report_path"], str(self.canonical_report(root))
+            )
             self.assertIsNone(ui_partition.parse_partition_config({}, sorted(JOURNEYS)))
 
             invalid_payloads = [
@@ -1400,11 +1420,24 @@ class PartitionContractTests(unittest.TestCase):
                 env["MARINER_UI_PARTITIONS_FILE"] = str(path)
                 with self.subTest(payload=payload), self.assertRaises(RuntimeError):
                     ui_partition.parse_partition_config(
-                        env, sorted(ui_fixture.JOURNEY_ACCOUNTS)
+                        env, sorted(ui_fixture.JOURNEY_ACCOUNTS), root=root
+                    )
+            for bad_id in ("../ui-01", "UI-01", "a/b", "x" * 33):
+                path = Path(temp) / "bad-id.json"
+                path.write_text(json.dumps({
+                    "schema": 1,
+                    "partitions": [{"id": bad_id, "journeys": list(JOURNEYS)}],
+                }), encoding="utf-8")
+                env = self.environment(manifest_path)
+                env["MARINER_UI_PARTITIONS_FILE"] = str(path)
+                with self.subTest(bad_id=bad_id), self.assertRaises(RuntimeError):
+                    ui_partition.parse_partition_config(
+                        env, sorted(ui_fixture.JOURNEY_ACCOUNTS), root=root
                     )
 
     def test_partition_config_rejects_local_ci_selectors_and_partial_all(self):
         with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
             manifest_path = self.make_manifest(temp)
             good = self.environment(manifest_path)
             cases = [
@@ -1415,24 +1448,31 @@ class PartitionContractTests(unittest.TestCase):
                 {k: v for k, v in good.items() if k != "MARINER_UI_PARTITION_REPORT"},
                 {**good, "MARINER_UI_PARTITION": "ui-99"},
                 {**good, "MARINER_UI_PARTITION": ""},
+                {**good, "MARINER_UI_PARTITION": "../ui-01"},
+                {**good, "MARINER_UI_PARTITION_REPORT": str(Path(temp) / "report.json")},
+                {**good, "MARINER_UI_PARTITION_REPORT": str(
+                    root / ".build" / "ci-evidence" / "ui-02" / "ui_partition_report.json"
+                )},
             ]
             for env in cases:
                 with self.subTest(env=env), self.assertRaises(RuntimeError):
                     ui_partition.parse_partition_config(
-                        env, sorted(ui_fixture.JOURNEY_ACCOUNTS)
+                        env, sorted(ui_fixture.JOURNEY_ACCOUNTS), root=root
                     )
             with self.assertRaises(RuntimeError):
                 ui_partition.parse_partition_config(
                     {"MARINER_UI_PARTITION_REPORT": str(Path(temp) / "report.json")},
                     sorted(ui_fixture.JOURNEY_ACCOUNTS),
+                    root=root,
                 )
 
-    def test_enumeration_union_and_atomic_report_contract(self):
+    def test_enumeration_union_and_atomic_canonical_report_contract(self):
         with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
             manifest_path = self.make_manifest(temp)
             env = self.environment(manifest_path)
             config = ui_partition.parse_partition_config(
-                env, sorted(ui_fixture.JOURNEY_ACCOUNTS)
+                env, sorted(ui_fixture.JOURNEY_ACCOUNTS), root=root
             )
             self.assertTrue(
                 ui_partition.verify_partition_enumeration(
@@ -1444,10 +1484,19 @@ class PartitionContractTests(unittest.TestCase):
                     config, set(JOURNEYS[:-1]), JOURNEYS
                 )
             report_path = Path(config["report_path"])
+            report_path.parent.mkdir(parents=True, exist_ok=True)
             report_path.write_text('{"stale": true}\n', encoding="utf-8")
-            self.assertTrue(ui_partition.remove_stale_report(report_path))
+            self.assertTrue(
+                ui_partition.remove_stale_report(
+                    report_path, root=root, lane_id="ui-01"
+                )
+            )
             self.assertFalse(report_path.exists())
-            self.assertFalse(ui_partition.remove_stale_report(report_path))
+            self.assertFalse(
+                ui_partition.remove_stale_report(
+                    report_path, root=root, lane_id="ui-01"
+                )
+            )
             selected = config["journeys"]
             payload = ui_partition.write_partition_report(
                 report_path,
@@ -1457,6 +1506,7 @@ class PartitionContractTests(unittest.TestCase):
                 list(selected),
                 sorted(JOURNEYS),
                 True,
+                root=root,
             )
             self.assertEqual(
                 set(payload),
@@ -1473,21 +1523,205 @@ class PartitionContractTests(unittest.TestCase):
             self.assertEqual(payload["enumerated"], sorted(JOURNEYS))
             self.assertIs(payload["full_union_verified"], True)
             self.assertEqual(json.loads(report_path.read_text(encoding="utf-8")), payload)
-            self.assertEqual(
-                [entry.name for entry in Path(temp).iterdir() if entry.name.endswith(".tmp")],
-                [],
-            )
+            self.assertEqual(list(root.rglob("*.tmp")), [])
             with self.assertRaises(RuntimeError):
                 ui_partition.write_partition_report(
                     report_path, config, selected, selected, selected[:-1],
-                    sorted(JOURNEYS), True,
+                    sorted(JOURNEYS), True, root=root,
                 )
             with self.assertRaises(RuntimeError):
                 ui_partition.write_partition_report(
                     report_path, config, selected, selected, selected,
-                    sorted(JOURNEYS), False,
+                    sorted(JOURNEYS), False, root=root,
                 )
             self.assertEqual(json.loads(report_path.read_text(encoding="utf-8")), payload)
+
+    def test_report_writes_and_deletions_are_limited_to_safe_canonical_paths(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            manifest_path = self.make_manifest(temp)
+            config = ui_partition.parse_partition_config(
+                self.environment(manifest_path),
+                sorted(ui_fixture.JOURNEY_ACCOUNTS),
+                root=root,
+            )
+            selected = config["journeys"]
+            victim = root / "victim.json"
+            victim.write_text("keep", encoding="utf-8")
+            env = self.environment(manifest_path, report=victim)
+            with self.assertRaisesRegex(RuntimeError, "canonical"):
+                ui_partition.parse_partition_config(
+                    env, sorted(ui_fixture.JOURNEY_ACCOUNTS), root=root
+                )
+            with self.assertRaisesRegex(RuntimeError, "canonical"):
+                ui_partition.write_partition_report(
+                    victim, config, selected, selected, selected,
+                    sorted(JOURNEYS), True, root=root,
+                )
+            with self.assertRaisesRegex(RuntimeError, "canonical"):
+                ui_partition.remove_stale_report(victim, root=root)
+            self.assertEqual(victim.read_text(encoding="utf-8"), "keep")
+            self.assertEqual(
+                ui_partition.clear_stale_canonical_partition_report(
+                    env, root=root
+                ),
+                None,
+            )
+            self.assertEqual(victim.read_text(encoding="utf-8"), "keep")
+
+            # A symlinked evidence directory must never escape the checkout.
+            outside = root / "outside"
+            outside.mkdir()
+            escaped = outside / "ui-01" / "ui_partition_report.json"
+            escaped.parent.mkdir()
+            escaped.write_text("outside", encoding="utf-8")
+            (root / ".build").mkdir()
+            (root / ".build" / "ci-evidence").symlink_to(outside)
+            canonical_escaped = (
+                root / ".build" / "ci-evidence" / "ui-01" / "ui_partition_report.json"
+            )
+            canonical_env = self.environment(manifest_path)
+            with self.assertRaisesRegex(RuntimeError, "unsafe"):
+                ui_partition.parse_partition_config(
+                    canonical_env,
+                    sorted(ui_fixture.JOURNEY_ACCOUNTS),
+                    root=root,
+                )
+            with self.assertRaisesRegex(RuntimeError, "unsafe"):
+                ui_partition.write_partition_report(
+                    canonical_escaped, config, selected, selected, selected,
+                    sorted(JOURNEYS), True, root=root,
+                )
+            with self.assertRaisesRegex(RuntimeError, "unsafe"):
+                ui_partition.remove_stale_report(
+                    canonical_escaped, root=root, lane_id="ui-01"
+                )
+            with self.assertRaisesRegex(RuntimeError, "unsafe"):
+                ui_partition.clear_stale_canonical_partition_report(
+                    self.environment(manifest_path), root=root
+                )
+            self.assertEqual(escaped.read_text(encoding="utf-8"), "outside")
+            (root / ".build" / "ci-evidence").unlink()
+
+            # A symlinked report file itself must not be followed or unlinked.
+            safe_dir = root / ".build" / "ci-evidence" / "ui-01"
+            safe_dir.mkdir(parents=True)
+            target = outside / "report-target.json"
+            target.write_text("target", encoding="utf-8")
+            report_link = safe_dir / "ui_partition_report.json"
+            report_link.symlink_to(target)
+            with self.assertRaisesRegex(RuntimeError, "unsafe"):
+                ui_partition.parse_partition_config(
+                    self.environment(manifest_path),
+                    sorted(ui_fixture.JOURNEY_ACCOUNTS),
+                    root=root,
+                )
+            with self.assertRaisesRegex(RuntimeError, "unsafe"):
+                ui_partition.remove_stale_report(
+                    report_link, root=root, lane_id="ui-01"
+                )
+            with self.assertRaisesRegex(RuntimeError, "unsafe"):
+                ui_partition.write_partition_report(
+                    report_link, config, selected, selected, selected,
+                    sorted(JOURNEYS), True, root=root,
+                )
+            self.assertEqual(target.read_text(encoding="utf-8"), "target")
+            self.assertTrue(report_link.is_symlink())
+
+            # Non-CI runs never delete the canonical stale report.
+            report_link.unlink()
+            canonical = safe_dir / "ui_partition_report.json"
+            canonical.write_text("stale", encoding="utf-8")
+            local_env = {"MARINER_UI_PARTITION": "ui-01",
+                         "MARINER_UI_PARTITION_REPORT": str(canonical)}
+            self.assertIsNone(
+                ui_partition.clear_stale_canonical_partition_report(
+                    local_env, root=root
+                )
+            )
+            self.assertTrue(canonical.exists())
+            self.assertTrue(
+                ui_partition.clear_stale_canonical_partition_report(
+                    self.environment(manifest_path), root=root
+                )
+            )
+            self.assertFalse(canonical.exists())
+            self.assertIs(
+                ui_partition.clear_stale_canonical_partition_report(
+                    self.environment(manifest_path), root=root
+                ),
+                False,
+            )
+
+    def test_stale_canonical_report_removed_before_early_timeout_or_selector_failure(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            canonical = self.canonical_report(root, "ui-01")
+            manifest_path = self.make_manifest(temp)
+            for label, extra in (
+                ("timeout", {"MARINER_UI_JOURNEY_TIMEOUT": "0"}),
+                ("selector", {"MARINER_UI_ONLY_TEST": "testMissingJourney"}),
+            ):
+                canonical.parent.mkdir(parents=True, exist_ok=True)
+                canonical.write_text('{"stale": true}\n', encoding="utf-8")
+                env = self.environment(manifest_path, **extra)
+                with self.subTest(label=label), working_directory(temp), patch.dict(
+                    os.environ, env, clear=True
+                ), patch.object(
+                    ui_fixture, "simctl",
+                    side_effect=AssertionError("simctl must not run"),
+                ) as simctl, patch.object(
+                    ui_fixture.subprocess, "run",
+                    side_effect=AssertionError("subprocess must not run"),
+                ) as run, patch.object(
+                    ui_fixture.subprocess, "Popen",
+                    side_effect=AssertionError("process must not start"),
+                ) as popen, contextlib.redirect_stdout(io.StringIO()):
+                    with self.assertRaises(RuntimeError):
+                        ui_fixture.run()
+                    simctl.assert_not_called()
+                    run.assert_not_called()
+                    popen.assert_not_called()
+                self.assertFalse(canonical.exists())
+            # The shell helper mode performs the same validated canonical cleanup.
+            canonical.parent.mkdir(parents=True, exist_ok=True)
+            canonical.write_text('{"stale": true}\n', encoding="utf-8")
+            victim = root / "victim.json"
+            victim.write_text("keep", encoding="utf-8")
+            arbitrary_env = {
+                "GITHUB_ACTIONS": "true",
+                "MARINER_UI_PARTITION": "ui-01",
+                "MARINER_UI_PARTITION_REPORT": str(victim),
+            }
+            completed = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(ROOT / "scripts/verify/ui_fixture.py"),
+                    "--clear-canonical-partition-report",
+                ],
+                cwd=temp,
+                env=clean_environment(**arbitrary_env),
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            self.assertEqual(victim.read_text(encoding="utf-8"), "keep")
+            self.assertTrue(canonical.exists())
+            completed = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(ROOT / "scripts/verify/ui_fixture.py"),
+                    "--clear-canonical-partition-report",
+                ],
+                cwd=temp,
+                env=clean_environment(**self.environment(manifest_path)),
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            self.assertFalse(canonical.exists())
 
 
 class PermissionErrorCleanupTests(unittest.TestCase):
@@ -1966,14 +2200,19 @@ class EvidenceValidationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             selected = list(JOURNEYS[:2])
             evidence = make_synthetic_evidence(selected, width=1, root=temp)
-            ui_evidence.validate_run_evidence(
-                evidence,
-                self.manifest,
-                require_passed=True,
-                require_complete=True,
-                root=temp,
-                require_files=True,
-            )
+            with patch.object(
+                ui_evidence,
+                "validate_xcresult_bundle",
+                side_effect=fake_xcresult_validation,
+            ):
+                ui_evidence.validate_run_evidence(
+                    evidence,
+                    self.manifest,
+                    require_passed=True,
+                    require_complete=True,
+                    root=temp,
+                    require_files=True,
+                )
 
             bad_hash = copy.deepcopy(evidence)
             bad_hash["journeys"][0]["output"]["sha256"] = "0" * 64
@@ -2009,7 +2248,11 @@ class EvidenceValidationTests(unittest.TestCase):
             selected = list(JOURNEYS[:2])
             evidence = make_synthetic_evidence(selected, width=1, root=temp)
             shutil.rmtree(evidence["journeys"][0]["result_bundle"]["path"])
-            with self.assertRaisesRegex(ui_evidence.EvidenceError, "missing result bundle"):
+            with patch.object(
+                ui_evidence,
+                "validate_xcresult_bundle",
+                side_effect=fake_xcresult_validation,
+            ), self.assertRaisesRegex(ui_evidence.EvidenceError, "missing result bundle"):
                 ui_evidence.validate_run_evidence(
                     evidence,
                     self.manifest,
@@ -2036,6 +2279,7 @@ class FakeUiRuntime:
         self.build_factory = None
         self.fail_deletes = False
         self.events = []
+        self.xcresult_validation_calls = []
         self._patches = []
         self.runtime = self
 
@@ -2096,6 +2340,16 @@ class FakeUiRuntime:
     def fake_reset(self, udid, owned_udid=None, **kwargs):
         self.reset_calls.append((udid, owned_udid))
         self.events.append("reset")
+
+    def fake_xcresult_validation(self, bundle_path, expected_journeys, *,
+                                 timeout=ui_evidence.DEFAULT_XCRESULT_TIMEOUT):
+        result = fake_xcresult_validation(
+            bundle_path, expected_journeys, timeout=timeout
+        )
+        self.xcresult_validation_calls.append(
+            (str(bundle_path), list(expected_journeys), timeout)
+        )
+        return result
 
     def fake_bounded(self, command, **kwargs):
         command = list(command)
@@ -2183,6 +2437,11 @@ class FakeUiRuntime:
                 side_effect=self.fake_reset,
             ),
             patch.object(ui_fixture, "playback_assets", return_value={}),
+            patch.object(
+                ui_evidence,
+                "validate_xcresult_bundle",
+                side_effect=self.fake_xcresult_validation,
+            ),
         ]
         for item in self._patches:
             item.start()
@@ -2192,6 +2451,28 @@ class FakeUiRuntime:
         for item in reversed(self._patches):
             item.stop()
         return False
+
+
+@contextlib.contextmanager
+def working_directory(path):
+    previous = os.getcwd()
+    os.chdir(path)
+    try:
+        yield
+    finally:
+        os.chdir(previous)
+
+
+def fake_xcresult_validation(bundle_path, expected_journeys, *,
+                             timeout=ui_evidence.DEFAULT_XCRESULT_TIMEOUT):
+    path = Path(bundle_path)
+    if not path.is_dir() or not any(path.iterdir()):
+        raise ui_evidence.EvidenceError(f"missing result bundle {path}")
+    return {
+        "journey_count": len(list(expected_journeys)),
+        "elapsed_seconds": 0.01,
+        "summary": {},
+    }
 
 
 def temp_ui_environment(temp, **extra):
@@ -2319,14 +2600,19 @@ class LaneIsolationTests(unittest.TestCase):
             self.assertEqual(len(evidence_files), 1)
             evidence = ui_evidence.load_evidence(evidence_files[0])
             manifest = ui_fixture.current_manifest(list(JOURNEYS))
-            summary = ui_evidence.validate_run_evidence(
-                evidence,
-                manifest,
-                require_passed=True,
-                require_complete=True,
-                root=temp,
-                require_files=True,
-            )
+            with patch.object(
+                ui_evidence,
+                "validate_xcresult_bundle",
+                side_effect=fake_xcresult_validation,
+            ):
+                summary = ui_evidence.validate_run_evidence(
+                    evidence,
+                    manifest,
+                    require_passed=True,
+                    require_complete=True,
+                    root=temp,
+                    require_files=True,
+                )
             self.assertEqual(summary["assigned"], sorted(selected))
             self.assertEqual(evidence["plan"]["width"], 2)
             self.assertTrue(evidence["fixture"]["verified"])
@@ -2336,6 +2622,9 @@ class LaneIsolationTests(unittest.TestCase):
                 sorted(evidence["timing"]["lane_elapsed_seconds"]),
             )
             self.assertGreaterEqual(evidence["timing"]["process_overhead_seconds"], 0.0)
+            self.assertGreater(evidence["timing"]["xcresult_validation_seconds"], 0.0)
+            self.assertIn("evidence_validation_seconds", evidence["timing"])
+            self.assertIn("UI evidence validation:", stream.getvalue())
 
             timings_path = Path(temp) / "timings.json"
             timings, info = ui_scheduler.load_timings(
@@ -2451,7 +2740,9 @@ class LaneIsolationTests(unittest.TestCase):
             self.assertEqual(evidence["status"], "cancelled")
             self.assertFalse(evidence["complete"])
             self.assertTrue(any("cancelled" in item for item in evidence["failures"]))
-            self.assertTrue(all(record["status"] != "passed" for record in evidence["journeys"]))
+            self.assertEqual(len(evidence["journeys"]), len(selected))
+            self.assertTrue(all(record["status"] == "cancelled" for record in evidence["journeys"]))
+            self.assertTrue(all(record["problem"] for record in evidence["journeys"]))
 
 
 class PartitionRunTests(unittest.TestCase):
@@ -2468,13 +2759,22 @@ class PartitionRunTests(unittest.TestCase):
         )
         return path
 
+    def canonical_report(self, temp, partition="ui-01"):
+        return (
+            Path(temp).resolve()
+            / ".build"
+            / "ci-evidence"
+            / partition
+            / "ui_partition_report.json"
+        )
+
     def partition_environment(self, temp, manifest, partition="ui-01", report=None):
         return temp_ui_environment(
             temp,
             GITHUB_ACTIONS="true",
             MARINER_UI_PARTITION=partition,
             MARINER_UI_PARTITION_REPORT=str(
-                report or (Path(temp) / "report.json")
+                report or self.canonical_report(temp, partition)
             ),
             MARINER_UI_PARTITIONS_FILE=str(manifest),
             MARINER_UI_LANES="2",
@@ -2486,10 +2786,11 @@ class PartitionRunTests(unittest.TestCase):
             manifest_path = self.make_manifest(temp)
             env = self.partition_environment(temp, manifest_path, "ui-01")
             report_path = Path(env["MARINER_UI_PARTITION_REPORT"])
+            report_path.parent.mkdir(parents=True, exist_ok=True)
             report_path.write_text('{"stale": true}\n', encoding="utf-8")
             runtime = FakeUiRuntime()
             stream = io.StringIO()
-            with patch.dict(os.environ, env, clear=True), runtime, contextlib.redirect_stdout(stream):
+            with working_directory(temp), patch.dict(os.environ, env, clear=True), runtime, contextlib.redirect_stdout(stream):
                 ui_fixture.run()
             self.assertEqual(len(runtime.build_calls), 1)
             self.assertEqual(len(runtime.enumerate_calls), 1)
@@ -2522,14 +2823,19 @@ class PartitionRunTests(unittest.TestCase):
             })
             self.assertFalse(evidence["complete"])
             manifest = ui_fixture.current_manifest(list(JOURNEYS))
-            ui_evidence.validate_run_evidence(
-                evidence,
-                manifest,
-                require_passed=True,
-                require_complete=False,
-                root=temp,
-                require_files=True,
-            )
+            with patch.object(
+                ui_evidence,
+                "validate_xcresult_bundle",
+                side_effect=fake_xcresult_validation,
+            ):
+                ui_evidence.validate_run_evidence(
+                    evidence,
+                    manifest,
+                    require_passed=True,
+                    require_complete=False,
+                    root=temp,
+                    require_files=True,
+                )
             self.assertEqual(
                 sorted(call[-1] for call in runtime.delete_calls),
                 runtime.simulators,
@@ -2551,9 +2857,10 @@ class PartitionRunTests(unittest.TestCase):
             manifest_path = self.make_manifest(temp)
             env = self.partition_environment(temp, manifest_path, "ui-01")
             report_path = Path(env["MARINER_UI_PARTITION_REPORT"])
+            report_path.parent.mkdir(parents=True, exist_ok=True)
             report_path.write_text('{"stale": true}\n', encoding="utf-8")
             runtime = FakeUiRuntime(bounded_factory=factory)
-            with patch.dict(os.environ, env, clear=True), runtime, contextlib.redirect_stdout(io.StringIO()):
+            with working_directory(temp), patch.dict(os.environ, env, clear=True), runtime, contextlib.redirect_stdout(io.StringIO()):
                 with self.assertRaisesRegex(RuntimeError, "UI journeys failed"):
                     ui_fixture.run()
             self.assertFalse(report_path.exists())
@@ -2574,10 +2881,11 @@ class PartitionRunTests(unittest.TestCase):
             manifest_path = self.make_manifest(temp)
             env = self.partition_environment(temp, manifest_path, "ui-01")
             report_path = Path(env["MARINER_UI_PARTITION_REPORT"])
+            report_path.parent.mkdir(parents=True, exist_ok=True)
             report_path.write_text('{"stale": true}\n', encoding="utf-8")
             runtime = FakeUiRuntime()
             runtime.verify_error = "postcondition failed"
-            with patch.dict(os.environ, env, clear=True), runtime, contextlib.redirect_stdout(io.StringIO()):
+            with working_directory(temp), patch.dict(os.environ, env, clear=True), runtime, contextlib.redirect_stdout(io.StringIO()):
                 with self.assertRaisesRegex(RuntimeError, "UI journeys failed"):
                     ui_fixture.run()
             self.assertFalse(report_path.exists())
@@ -2597,12 +2905,13 @@ class PartitionRunTests(unittest.TestCase):
             manifest_path = self.make_manifest(temp)
             env = self.partition_environment(temp, manifest_path, "ui-01")
             report_path = Path(env["MARINER_UI_PARTITION_REPORT"])
+            report_path.parent.mkdir(parents=True, exist_ok=True)
             report_path.write_text('{"stale": true}\n', encoding="utf-8")
             runtime = FakeUiRuntime()
             runtime.fake_enumerate = lambda base_command, environment, **kwargs: set(
                 JOURNEYS[1:]
             )
-            with patch.dict(os.environ, env, clear=True), runtime, contextlib.redirect_stdout(io.StringIO()):
+            with working_directory(temp), patch.dict(os.environ, env, clear=True), runtime, contextlib.redirect_stdout(io.StringIO()):
                 with self.assertRaisesRegex(RuntimeError, "enumeration mismatch"):
                     ui_fixture.run()
             self.assertFalse(report_path.exists())
@@ -2774,6 +3083,33 @@ class CancellationRemediationTests(unittest.TestCase):
                 )
                 self.assertTrue(all(fixture.closed for fixture in runtime.fixtures))
                 self.assertIn("Deleted owned disposable simulator", stream.getvalue())
+                new_evidence = [
+                    path
+                    for path in find_evidence_files(os.path.join(temp, "evidence"))
+                    if json.loads(path.read_text(encoding="utf-8")).get("status") == "cancelled"
+                    and json.loads(path.read_text(encoding="utf-8")).get("failures")
+                ]
+                self.assertTrue(new_evidence)
+                matching = [
+                    path for path in new_evidence
+                    if any(stage in item for item in json.loads(
+                        path.read_text(encoding="utf-8")
+                    )["failures"])
+                ]
+                self.assertTrue(matching)
+                failure_evidence = json.loads(matching[-1].read_text(encoding="utf-8"))
+                self.assertEqual(failure_evidence["status"], "cancelled")
+                self.assertFalse(failure_evidence["complete"])
+                self.assertEqual(
+                    [record["journey"] for record in failure_evidence["journeys"]],
+                    [JOURNEYS[0]],
+                )
+                self.assertEqual(
+                    failure_evidence["journeys"][0]["status"], "cancelled"
+                )
+                self.assertTrue(failure_evidence["journeys"][0]["problem"])
+                self.assertFalse(failure_evidence["fixture"]["verified"])
+                self.assertIn("xcresult_validation_seconds", failure_evidence["timing"])
                 self.assertEqual(
                     [entry.name for entry in receipt_dir.iterdir() if entry.name.endswith(".tmp")],
                     [],
@@ -3307,6 +3643,357 @@ class CancellationRemediationTests(unittest.TestCase):
                 [entry.name for entry in receipt_dir.iterdir() if entry.name.endswith(".tmp")],
                 [],
             )
+
+
+class EarlyExitEvidenceTests(unittest.TestCase):
+    def test_reset_failure_after_passed_journey_retains_failed_record(self):
+        selected = list(JOURNEYS[:2])
+        runtime = FakeUiRuntime()
+        reset_calls = {"count": 0}
+
+        def fail_second_reset(udid, owned_udid=None, **kwargs):
+            reset_calls["count"] += 1
+            runtime.reset_calls.append((udid, owned_udid))
+            if reset_calls["count"] == 2:
+                raise RuntimeError("simulator reset failed proof")
+
+        runtime.fake_reset = fail_second_reset
+        with tempfile.TemporaryDirectory() as temp:
+            env = temp_ui_environment(
+                temp,
+                MARINER_UI_LANES="1",
+                MARINER_UI_TESTS=",".join(selected),
+            )
+            with patch.dict(os.environ, env, clear=True), runtime, contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaisesRegex(RuntimeError, "UI journeys failed"):
+                    ui_fixture.run()
+            evidence_files = find_evidence_files(os.path.join(temp, "evidence"))
+            self.assertEqual(len(evidence_files), 1)
+            evidence = ui_evidence.load_evidence(evidence_files[0])
+            self.assertEqual(evidence["status"], "failed")
+            self.assertFalse(evidence["complete"])
+            records = {record["journey"]: record for record in evidence["journeys"]}
+            self.assertEqual(set(records), set(selected))
+            self.assertEqual(records[selected[0]]["status"], "passed")
+            self.assertEqual(records[selected[1]]["status"], "failed")
+            self.assertIn("simulator reset failed proof", records[selected[1]]["problem"])
+            self.assertFalse(records[selected[1]]["result_bundle"]["present"])
+            self.assertTrue(any("simulator reset failed" in item for item in evidence["failures"]))
+            self.assertFalse(evidence["fixture"]["verified"])
+
+    def test_build_failure_writes_failed_early_exit_records(self):
+        with tempfile.TemporaryDirectory() as temp:
+            env = temp_ui_environment(
+                temp,
+                MARINER_UI_LANES="1",
+                MARINER_UI_TESTS=",".join(JOURNEYS[:2]),
+            )
+            runtime = FakeUiRuntime()
+
+            def build_failure(command, kwargs):
+                return ui_fixture.CommandResult(
+                    2, "build failed\n", False, 0.05, None
+                )
+
+            runtime.build_factory = build_failure
+            with patch.dict(os.environ, env, clear=True), runtime, contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaisesRegex(RuntimeError, "build failed with status 2"):
+                    ui_fixture.run()
+            evidence_files = find_evidence_files(os.path.join(temp, "evidence"))
+            self.assertEqual(len(evidence_files), 1)
+            evidence = ui_evidence.load_evidence(evidence_files[0])
+            self.assertEqual(evidence["status"], "failed")
+            self.assertFalse(evidence["complete"])
+            self.assertEqual(
+                sorted(record["journey"] for record in evidence["journeys"]),
+                sorted(JOURNEYS[:2]),
+            )
+            for record in evidence["journeys"]:
+                self.assertEqual(record["status"], "failed")
+                self.assertIn("build failed", record["problem"])
+                self.assertTrue(Path(record["output"]["path"]).is_file())
+                self.assertFalse(record["result_bundle"]["present"])
+            self.assertTrue(any("build failed" in item for item in evidence["failures"]))
+
+    def test_arbitrary_report_path_not_deleted_on_early_failure(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            victim = root / "victim.json"
+            victim.write_text("keep", encoding="utf-8")
+            env = {
+                "GITHUB_ACTIONS": "true",
+                "MARINER_UI_PARTITION": "ui-01",
+                "MARINER_UI_PARTITION_REPORT": str(victim),
+                "MARINER_UI_JOURNEY_TIMEOUT": "0",
+            }
+            with working_directory(temp), patch.dict(
+                os.environ, env, clear=True
+            ), patch.object(
+                ui_fixture, "simctl",
+                side_effect=AssertionError("simctl must not run"),
+            ) as simctl, patch.object(
+                ui_fixture.subprocess, "run",
+                side_effect=AssertionError("subprocess must not run"),
+            ) as run, contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaises(RuntimeError):
+                    ui_fixture.run()
+                simctl.assert_not_called()
+                run.assert_not_called()
+            self.assertEqual(victim.read_text(encoding="utf-8"), "keep")
+
+
+class XcresultValidationTests(unittest.TestCase):
+    def make_bundle(self, temp, name="bundle.xcresult"):
+        path = Path(temp) / name
+        path.mkdir(parents=True)
+        (path / "Info.plist").write_text("bundle", encoding="utf-8")
+        return path
+
+    def summary(self, **overrides):
+        payload = {
+            "result": "Passed",
+            "totalTestCount": 1,
+            "passedTests": 1,
+            "failedTests": 0,
+            "skippedTests": 0,
+            "expectedFailures": 0,
+            "testFailures": [],
+        }
+        payload.update(overrides)
+        return payload
+
+    def tests_payload(self, cases=None):
+        if cases is None:
+            cases = [("testExample", "Passed")]
+        children = [
+            {
+                "nodeType": "Test Case",
+                "name": name + "()",
+                "nodeIdentifier": "SessionUITests/" + name + "()",
+                "nodeIdentifierURL": "test://com.apple.xcode/Mariner/MarinerUITests/SessionUITests/" + name,
+                "result": result,
+            }
+            for name, result in cases
+        ]
+        return {
+            "testNodes": [{
+                "nodeType": "Test Plan",
+                "name": "MarinerUITests",
+                "children": [{
+                    "nodeType": "Test Suite",
+                    "name": "SessionUITests",
+                    "children": children,
+                }],
+            }]
+        }
+
+    def invoke(self, bundle, summary, tests, *, timeout=5.0, calls=None,
+               returncodes=None, timeout_mode=None):
+        calls = calls if calls is not None else []
+        returncodes = returncodes or {}
+
+        def fake_run(command, **kwargs):
+            calls.append((list(command), dict(kwargs)))
+            mode = "summary" if "summary" in command else "tests"
+            if timeout_mode == mode:
+                raise subprocess.TimeoutExpired(command, kwargs.get("timeout"))
+            if mode in returncodes:
+                status = returncodes[mode]
+                stdout = ""
+                stderr = "failure"
+            else:
+                status = 0
+                payload = summary if mode == "summary" else tests
+                stdout = payload if isinstance(payload, str) else json.dumps(payload)
+                stderr = ""
+            return subprocess.CompletedProcess(
+                command, status, stdout=stdout, stderr=stderr
+            )
+
+        return patch.object(ui_evidence.subprocess, "run", side_effect=fake_run), calls
+
+    def test_valid_bundle_runs_bounded_summary_and_tests_checks(self):
+        with tempfile.TemporaryDirectory() as temp:
+            bundle = self.make_bundle(temp)
+            context, calls = self.invoke(
+                bundle, self.summary(), self.tests_payload(), timeout=7.5
+            )
+            with context:
+                result = ui_evidence.validate_xcresult_bundle(
+                    bundle, ["testExample"], timeout=7.5
+                )
+            self.assertEqual(result["journey_count"], 1)
+            self.assertGreaterEqual(result["elapsed_seconds"], 0.0)
+            self.assertEqual(result["summary"]["totalTestCount"], 1)
+            self.assertEqual(len(calls), 2)
+            self.assertEqual(
+                calls[0][0],
+                [
+                    "xcrun", "xcresulttool", "get", "test-results", "summary",
+                    "--path", str(bundle), "--compact",
+                ],
+            )
+            self.assertEqual(
+                calls[1][0],
+                [
+                    "xcrun", "xcresulttool", "get", "test-results", "tests",
+                    "--path", str(bundle), "--compact",
+                ],
+            )
+            for _, kwargs in calls:
+                self.assertEqual(kwargs["timeout"], 7.5)
+
+            two = self.tests_payload([("testA", "Passed"), ("testB", "Passed")])
+            summary = self.summary(totalTestCount=2, passedTests=2)
+            context, calls = self.invoke(bundle, summary, two, timeout=3.0)
+            with context:
+                result = ui_evidence.validate_xcresult_bundle(
+                    bundle, ["testB", "testA"], timeout=3.0
+                )
+            self.assertEqual(result["journey_count"], 2)
+
+    def test_rejects_skipped_failed_empty_and_count_mismatch_evidence(self):
+        cases = [
+            ("skipped summary", self.summary(skippedTests=1), self.tests_payload(), "skipped tests"),
+            ("failed summary", self.summary(failedTests=1), self.tests_payload(), "failed tests"),
+            ("failed result", self.summary(result="Failed"), self.tests_payload(), "not Passed"),
+            ("expected failures", self.summary(expectedFailures=1), self.tests_payload(), "unexpected failures"),
+            ("listed failures", self.summary(testFailures=[{"test": "x"}]), self.tests_payload(), "testFailures"),
+            ("empty summary", self.summary(totalTestCount=0, passedTests=0), self.tests_payload(), "totalTestCount"),
+            ("mismatched total", self.summary(totalTestCount=2), self.tests_payload(), "totalTestCount"),
+            ("mismatched passed", self.summary(passedTests=0), self.tests_payload(), "passedTests"),
+            ("missing passed", {"result": "Passed", "totalTestCount": 1, "failedTests": 0, "skippedTests": 0}, self.tests_payload(), "passedTests"),
+            ("skipped case", self.summary(), self.tests_payload([("testExample", "Skipped")]), "not Passed"),
+            ("failed case", self.summary(), self.tests_payload([("testExample", "Failed")]), "not Passed"),
+            ("wrong identity", self.summary(), self.tests_payload([("testOther", "Passed")]), "identity mismatch"),
+            ("extra case", self.summary(), self.tests_payload([("testExample", "Passed"), ("testOther", "Passed")]), "reported 2 tests"),
+            ("no nodes", self.summary(), {"testNodes": []}, "no test nodes"),
+            ("missing nodes", self.summary(), {}, "no test nodes"),
+            ("bad identity", self.summary(), {"testNodes": [{"nodeType": "Test Case", "name": "other", "result": "Passed"}]}, "ambiguous or invalid"),
+            ("invalid JSON", self.summary(), "{not-json", "invalid JSON"),
+        ]
+        for label, summary, tests, pattern in cases:
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as temp:
+                bundle = self.make_bundle(temp)
+                context, _ = self.invoke(bundle, summary, tests)
+                with context, self.assertRaisesRegex(ui_evidence.EvidenceError, pattern):
+                    ui_evidence.validate_xcresult_bundle(bundle, ["testExample"], timeout=2.0)
+
+        with tempfile.TemporaryDirectory() as temp:
+            bundle = self.make_bundle(temp)
+            duplicate = self.tests_payload([
+                ("testA", "Passed"), ("testA", "Passed"),
+            ])
+            summary = self.summary(totalTestCount=2, passedTests=2)
+            context, _ = self.invoke(bundle, summary, duplicate)
+            with context, self.assertRaisesRegex(ui_evidence.EvidenceError, "duplicate tests"):
+                ui_evidence.validate_xcresult_bundle(
+                    bundle, ["testA", "testB"], timeout=2.0
+                )
+
+            context, _ = self.invoke(bundle, "{bad", self.tests_payload())
+            with context, self.assertRaisesRegex(ui_evidence.EvidenceError, "invalid JSON"):
+                ui_evidence.validate_xcresult_bundle(bundle, ["testExample"], timeout=2.0)
+
+    def test_rejects_missing_empty_symlink_and_invalid_bundle(self):
+        with tempfile.TemporaryDirectory() as temp:
+            missing = Path(temp) / "missing.xcresult"
+            with self.assertRaisesRegex(ui_evidence.EvidenceError, "missing result bundle"):
+                ui_evidence.validate_xcresult_bundle(missing, ["testExample"])
+
+            empty = Path(temp) / "empty.xcresult"
+            empty.mkdir()
+            with patch.object(
+                ui_evidence.subprocess,
+                "run",
+                side_effect=AssertionError("xcresulttool must not run for empty bundle"),
+            ):
+                with self.assertRaisesRegex(ui_evidence.EvidenceError, "empty result bundle"):
+                    ui_evidence.validate_xcresult_bundle(empty, ["testExample"])
+
+            plain_file = Path(temp) / "file.xcresult"
+            plain_file.write_text("not a bundle", encoding="utf-8")
+            with self.assertRaisesRegex(ui_evidence.EvidenceError, "not a real directory"):
+                ui_evidence.validate_xcresult_bundle(plain_file, ["testExample"])
+
+            real = self.make_bundle(temp, "real.xcresult")
+            link = Path(temp) / "link.xcresult"
+            link.symlink_to(real)
+            with self.assertRaisesRegex(ui_evidence.EvidenceError, "not a real directory"):
+                ui_evidence.validate_xcresult_bundle(link, ["testExample"])
+
+            for bad_timeout in (0, -1, True, float("nan")):
+                bundle = self.make_bundle(temp, f"timeout-{bad_timeout}.xcresult")
+                context, _ = self.invoke(
+                    bundle, self.summary(), self.tests_payload()
+                )
+                with context, self.assertRaisesRegex(ui_evidence.EvidenceError, "timeout"):
+                    ui_evidence.validate_xcresult_bundle(
+                        bundle, ["testExample"], timeout=bad_timeout
+                    )
+
+            bundle = self.make_bundle(temp, "errors.xcresult")
+            context, calls = self.invoke(
+                bundle, self.summary(), self.tests_payload(),
+                timeout_mode="summary"
+            )
+            with context, self.assertRaisesRegex(ui_evidence.EvidenceError, "timed out"):
+                ui_evidence.validate_xcresult_bundle(
+                    bundle, ["testExample"], timeout=2.5
+                )
+            self.assertEqual(calls[0][1]["timeout"], 2.5)
+
+            context, _ = self.invoke(
+                bundle, self.summary(), self.tests_payload(),
+                returncodes={"tests": 64}
+            )
+            with context, self.assertRaisesRegex(ui_evidence.EvidenceError, "exited with status 64"):
+                ui_evidence.validate_xcresult_bundle(bundle, ["testExample"], timeout=2.0)
+
+    def test_run_evidence_propagates_xcresult_failures_and_measures_overhead(self):
+        self.manifest = ui_fixture.current_manifest(list(JOURNEYS))
+        with tempfile.TemporaryDirectory() as temp:
+            selected = list(JOURNEYS[:2])
+            evidence = make_synthetic_evidence(selected, width=1, root=temp)
+            observed = []
+
+            def validator(bundle_path, expected, *, timeout=ui_evidence.DEFAULT_XCRESULT_TIMEOUT):
+                observed.append((str(bundle_path), list(expected), timeout))
+                self.assertEqual(len(list(expected)), 1)
+                return {"journey_count": 1, "elapsed_seconds": 0.25, "summary": {}}
+
+            with patch.object(
+                ui_evidence, "validate_xcresult_bundle", side_effect=validator
+            ):
+                summary = ui_evidence.validate_run_evidence(
+                    evidence,
+                    self.manifest,
+                    require_passed=True,
+                    require_complete=True,
+                    root=temp,
+                    require_files=True,
+                    xcresult_timeout=4.0,
+                )
+            self.assertEqual(summary["xcresult_validation_seconds"], 0.5)
+            self.assertEqual(len(observed), 2)
+            self.assertTrue(all(item[2] == 4.0 for item in observed))
+
+            with patch.object(
+                ui_evidence,
+                "validate_xcresult_bundle",
+                side_effect=ui_evidence.EvidenceError("reports 1 skipped tests"),
+            ):
+                with self.assertRaisesRegex(
+                    ui_evidence.EvidenceError, "result bundle validation failed"
+                ):
+                    ui_evidence.validate_run_evidence(
+                        evidence,
+                        self.manifest,
+                        require_passed=True,
+                        require_complete=True,
+                        root=temp,
+                        require_files=True,
+                    )
 
 
 if __name__ == "__main__":

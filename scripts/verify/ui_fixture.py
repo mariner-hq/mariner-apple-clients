@@ -4026,7 +4026,76 @@ def _display_path(path):
     return relative
 
 
+def _append_missing_journey_records(lanes, partition_id, run_evidence_dir,
+                                    derived_data, run_id, message, cancelled):
+    """Backfill failed or early-exit journey records before evidence is written."""
+    text = (message or "").strip()
+    for lane in lanes:
+        existing = {record["journey"] for record in lane["records"]}
+        for order, journey in enumerate(lane["journeys"]):
+            if journey in existing:
+                continue
+            status = "cancelled" if cancelled else "failed"
+            problem = text or (
+                "UI journey was cancelled before execution"
+                if cancelled
+                else "UI journey did not execute after an earlier failure"
+            )
+            log_path = (
+                run_evidence_dir
+                / "journeys"
+                / f"lane-{lane['lane']}-{journey}.log"
+            )
+            output_text = f"{journey}: {problem}\n"
+            try:
+                data = output_text.encode("utf-8")
+                log_path.parent.mkdir(parents=True, exist_ok=True)
+                log_path.write_bytes(data)
+                output_record = {
+                    "path": _display_path(log_path),
+                    "sha256": hashlib.sha256(data).hexdigest(),
+                    "bytes": len(data),
+                }
+            except OSError:
+                data = b""
+                output_record = {
+                    "path": _display_path(log_path),
+                    "sha256": hashlib.sha256(data).hexdigest(),
+                    "bytes": 0,
+                }
+            bundle_path = (
+                Path(derived_data)
+                / "Logs"
+                / "Test"
+                / f"ui-{run_id}-lane{lane['lane']}-{journey}.xcresult"
+            )
+            lane["records"].append({
+                "journey": journey,
+                "test_identifier": f"MarinerUITests/SessionUITests/{journey}",
+                "lane": lane["lane"],
+                "order": order,
+                "partition": partition_id,
+                "status": status,
+                "returncode": -1,
+                "timed_out": False,
+                "cancelled": status == "cancelled",
+                "elapsed_seconds": 0.001,
+                "xctest_seconds": None,
+                "problem": problem,
+                "expected_accounts": sorted(set(JOURNEY_ACCOUNTS[journey])),
+                "result_bundle": {
+                    "path": _display_path(bundle_path),
+                    "present": bundle_path.is_dir(),
+                },
+                "output": output_record,
+            })
+
+
 def run(cancel_event=None):
+    repository_root = Path.cwd().resolve()
+    ui_partition.clear_stale_canonical_partition_report(
+        os.environ, root=repository_root
+    )
     verify_harness_helpers()
     expected_journeys = journey_test_names()
     if len(expected_journeys) != EXPECTED_JOURNEY_COUNT:
@@ -4050,6 +4119,11 @@ def run(cancel_event=None):
     simctl_timeout = _parse_positive_timeout_environment(
         os.environ, SIMCTL_TIMEOUT_ENV, DEFAULT_SIMCTL_TIMEOUT
     )
+    xcresult_timeout = _parse_positive_timeout_environment(
+        os.environ,
+        ui_evidence.XCRESULT_TOOL_TIMEOUT_ENV,
+        ui_evidence.DEFAULT_XCRESULT_TIMEOUT,
+    )
     cleanup_grace = _parse_positive_timeout_environment(
         os.environ, CLEANUP_GRACE_ENV, DEFAULT_CLEANUP_GRACE
     )
@@ -4063,18 +4137,9 @@ def run(cancel_event=None):
         else None
     )
     registry_journeys = sorted(JOURNEY_ACCOUNTS)
-    raw_partition = os.environ.get(ui_partition.PARTITION_ENV)
-    raw_partition_report = os.environ.get(ui_partition.REPORT_ENV, "").strip()
-    if (
-        raw_partition is not None
-        and raw_partition_report
-        and str(os.environ.get("GITHUB_ACTIONS", "")).strip().lower()
-        in ("1", "true")
-    ):
-        ui_partition.remove_stale_report(raw_partition_report)
-    partition_config = ui_partition.parse_partition_config(os.environ, registry_journeys)
-    if partition_config is not None:
-        ui_partition.remove_stale_report(partition_config["report_path"])
+    partition_config = ui_partition.parse_partition_config(
+        os.environ, registry_journeys, root=repository_root
+    )
     known_journeys = sorted(expected_journeys)
     if partition_config is not None:
         selected_journeys = list(partition_config["journeys"])
@@ -4185,6 +4250,109 @@ def run(cancel_event=None):
             else:
                 unresolved.extend(results[index][1])
         return unresolved
+
+    derived_data = ".build/DerivedDataUI"
+    evidence = None
+    evidence_written = False
+    xcresult_validation_seconds = 0.0
+
+    def build_evidence_document(*, status, failures, complete, total_seconds,
+                                resets_seconds, invocations_seconds,
+                                xctest_seconds, critical_path_seconds,
+                                process_overhead_seconds,
+                                xcresult_validation=0.0):
+        records_all = [
+            record for lane in lanes for record in lane["records"]
+        ]
+        fixture_lanes_evidence = []
+        for lane in lanes:
+            expected_accounts = sorted({
+                username
+                for journey in lane["journeys"]
+                for username in JOURNEY_ACCOUNTS[journey]
+            })
+            fixture_lanes_evidence.append({
+                "lane": lane["lane"],
+                "journeys": list(lane["journeys"]),
+                "expected_accounts": expected_accounts,
+                "verified": bool(lane["fixture_verified"]),
+                "error": lane["fixture_error"],
+                "events": lane["fixture_events"],
+            })
+        all_fixture_verified = bool(fixture_lanes_evidence) and all(
+            entry["verified"] for entry in fixture_lanes_evidence
+        )
+        return {
+            "schema": ui_evidence.EVIDENCE_SCHEMA,
+            "kind": ui_evidence.EVIDENCE_KIND,
+            "run_id": run_id,
+            "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "manifest": manifest,
+            "manifest_digest": manifest_digest,
+            "selection": {
+                "full": bool(selection.full),
+                "requested_journeys": list(selection.journeys),
+                "selected_journeys": list(selected_journeys),
+            },
+            "partition": (
+                None
+                if partition_config is None
+                else {
+                    "id": partition_config["id"],
+                    "full_union_verified": bool(full_union_verified),
+                }
+            ),
+            "complete": complete,
+            "timing_model_seconds": timing_model,
+            "timings": {
+                "path": timings_info.get("path"),
+                "disabled": bool(timings_info.get("disabled")),
+                "notes": list(timings_info.get("notes", [])),
+                "loaded": int(timings_info.get("loaded", 0)),
+            },
+            "plan": {
+                "requested_width": plan["requested_width"],
+                "width": plan["width"],
+                "lanes": plan["lanes"],
+                "estimated_total_seconds": plan["estimated_total_seconds"],
+                "estimated_critical_path_seconds": plan[
+                    "estimated_critical_path_seconds"
+                ],
+                "timings_seconds": plan["timings_seconds"],
+            },
+            "expected_journeys": sorted(selected_journeys),
+            "status": status,
+            "failures": list(failures),
+            "journeys": records_all,
+            "fixture": {
+                "lanes": fixture_lanes_evidence,
+                "verified": all_fixture_verified,
+            },
+            "timing": {
+                "build_seconds": round(build_seconds, 3),
+                "enumeration_seconds": round(enumeration_seconds, 3),
+                "resets_seconds": round(resets_seconds, 3),
+                "invocations_seconds": round(invocations_seconds, 3),
+                "xctest_seconds": round(xctest_seconds, 3),
+                "total_seconds": round(total_seconds, 3),
+                "critical_path_seconds": round(critical_path_seconds, 3),
+                "process_overhead_seconds": round(process_overhead_seconds, 3),
+                "xcresult_validation_seconds": round(xcresult_validation, 3),
+                "width": len(lanes),
+                "lane_elapsed_seconds": [
+                    round(lane["elapsed_seconds"], 3) for lane in lanes
+                ],
+                "lane_reset_seconds": [
+                    round(lane["resets_seconds"], 3) for lane in lanes
+                ],
+                "lane_invocation_seconds": [
+                    round(lane["invocation_seconds"], 3) for lane in lanes
+                ],
+                "lane_xctest_seconds": [
+                    round(lane["xctest_seconds"], 3) for lane in lanes
+                ],
+            },
+        }
 
     core_error = None
     cleanup_failure = None
@@ -4725,6 +4893,16 @@ def run(cancel_event=None):
             status = "cancelled" if cancelled_run else "failed"
         else:
             status = "passed"
+        if failures:
+            _append_missing_journey_records(
+                lanes,
+                partition_config["id"] if partition_config is not None else None,
+                run_evidence_dir,
+                derived_data,
+                run_id,
+                "; ".join(failures),
+                status == "cancelled",
+            )
         total_seconds = time.monotonic() - run_started
         resets_seconds = sum(lane["resets_seconds"] for lane in lanes)
         invocations_seconds = sum(
@@ -4761,103 +4939,47 @@ def run(cancel_event=None):
                 flush=True,
             )
         complete = partition_config is None and not failures
-        fixture_lanes_evidence = []
-        for lane in lanes:
-            expected_accounts = sorted({
-                username
-                for journey in lane["journeys"]
-                for username in JOURNEY_ACCOUNTS[journey]
-            })
-            fixture_lanes_evidence.append({
-                "lane": lane["lane"],
-                "journeys": list(lane["journeys"]),
-                "expected_accounts": expected_accounts,
-                "verified": bool(lane["fixture_verified"]),
-                "error": lane["fixture_error"],
-                "events": lane["fixture_events"],
-            })
-        all_fixture_verified = bool(fixture_lanes_evidence) and all(
-            entry["verified"] for entry in fixture_lanes_evidence
+        evidence = build_evidence_document(
+            status=status,
+            failures=failures,
+            complete=complete,
+            total_seconds=total_seconds,
+            resets_seconds=resets_seconds,
+            invocations_seconds=invocations_seconds,
+            xctest_seconds=xctest_seconds,
+            critical_path_seconds=critical_path_seconds,
+            process_overhead_seconds=process_overhead_seconds,
+            xcresult_validation=0.0,
         )
-        evidence = {
-            "schema": ui_evidence.EVIDENCE_SCHEMA,
-            "kind": ui_evidence.EVIDENCE_KIND,
-            "run_id": run_id,
-            "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-            "manifest": manifest,
-            "manifest_digest": manifest_digest,
-            "selection": {
-                "full": bool(selection.full),
-                "requested_journeys": list(selection.journeys),
-                "selected_journeys": list(selected_journeys),
-            },
-            "partition": (
-                None
-                if partition_config is None
-                else {
-                    "id": partition_config["id"],
-                    "full_union_verified": bool(full_union_verified),
-                }
-            ),
-            "complete": complete,
-            "timing_model_seconds": timing_model,
-            "timings": {
-                "path": timings_info.get("path"),
-                "disabled": bool(timings_info.get("disabled")),
-                "notes": list(timings_info.get("notes", [])),
-                "loaded": int(timings_info.get("loaded", 0)),
-            },
-            "plan": {
-                "requested_width": plan["requested_width"],
-                "width": plan["width"],
-                "lanes": plan["lanes"],
-                "estimated_total_seconds": plan["estimated_total_seconds"],
-                "estimated_critical_path_seconds": plan[
-                    "estimated_critical_path_seconds"
-                ],
-                "timings_seconds": plan["timings_seconds"],
-            },
-            "expected_journeys": sorted(selected_journeys),
-            "status": status,
-            "failures": list(failures),
-            "journeys": records_all,
-            "fixture": {
-                "lanes": fixture_lanes_evidence,
-                "verified": all_fixture_verified,
-            },
-            "timing": {
-                "build_seconds": round(build_seconds, 3),
-                "enumeration_seconds": round(enumeration_seconds, 3),
-                "resets_seconds": round(resets_seconds, 3),
-                "invocations_seconds": round(invocations_seconds, 3),
-                "xctest_seconds": round(xctest_seconds, 3),
-                "total_seconds": round(total_seconds, 3),
-                "critical_path_seconds": round(critical_path_seconds, 3),
-                "process_overhead_seconds": round(process_overhead_seconds, 3),
-                "width": len(lanes),
-                "lane_elapsed_seconds": [
-                    round(lane["elapsed_seconds"], 3) for lane in lanes
-                ],
-                "lane_reset_seconds": [
-                    round(lane["resets_seconds"], 3) for lane in lanes
-                ],
-                "lane_invocation_seconds": [
-                    round(lane["invocation_seconds"], 3) for lane in lanes
-                ],
-                "lane_xctest_seconds": [
-                    round(lane["xctest_seconds"], 3) for lane in lanes
-                ],
-            },
-        }
         if not failures:
+            validation_started = time.monotonic()
             try:
-                ui_evidence.validate_run_evidence(
+                validation_summary = ui_evidence.validate_run_evidence(
                     evidence,
                     manifest,
                     require_passed=True,
                     require_complete=(partition_config is None),
                     root=os.getcwd(),
                     require_files=True,
+                    xcresult_timeout=xcresult_timeout,
+                )
+                validation_elapsed = time.monotonic() - validation_started
+                xcresult_validation_seconds = float(
+                    validation_summary.get(
+                        "xcresult_validation_seconds", validation_elapsed
+                    )
+                )
+                evidence["timing"]["xcresult_validation_seconds"] = round(
+                    xcresult_validation_seconds, 3
+                )
+                evidence["timing"]["evidence_validation_seconds"] = round(
+                    validation_elapsed, 3
+                )
+                print(
+                    "UI evidence validation: "
+                    f"total={validation_elapsed:.1f}s "
+                    f"xcresulttool={xcresult_validation_seconds:.1f}s",
+                    flush=True,
                 )
             except ui_evidence.EvidenceError as error:
                 failures.append(f"UI evidence validation failed: {error}")
@@ -4867,6 +4989,7 @@ def run(cancel_event=None):
                 evidence["failures"] = list(failures)
         try:
             ui_evidence.write_evidence(evidence_path, evidence)
+            evidence_written = True
         except OSError as error:
             raise RuntimeError(
                 f"Unable to write UI evidence {evidence_path}: {error}"
@@ -4899,6 +5022,7 @@ def run(cancel_event=None):
                     passed_ordered,
                     sorted(enumerated),
                     full_union_verified,
+                    root=repository_root,
                 )
                 print(
                     f"UI partition report: "
@@ -4929,6 +5053,10 @@ def run(cancel_event=None):
     except BaseException as error:
         core_error = error
     finally:
+        cancelled_before_cleanup = bool(
+            stop_event.is_set()
+            or (core_error is not None and isinstance(core_error, RunCancelled))
+        )
         cleanup_deadline = (
             shared_cleanup_deadline
             if shared_cleanup_deadline is not None
@@ -5001,12 +5129,77 @@ def run(cancel_event=None):
             )
             if entry not in unresolved_children:
                 unresolved_children.append(entry)
+        if core_error is not None and not evidence_written and evidence is None:
+            failure_message = str(core_error).strip() or core_error.__class__.__name__
+            failure_status = (
+                "cancelled" if cancelled_before_cleanup else "failed"
+            )
+            _append_missing_journey_records(
+                lanes,
+                partition_config["id"] if partition_config is not None else None,
+                run_evidence_dir,
+                derived_data,
+                run_id,
+                failure_message,
+                failure_status == "cancelled",
+            )
+            for lane in lanes:
+                if not lane["fixture_verified"] and lane["fixture_error"] is None:
+                    lane["fixture_error"] = "fixture not verified due to early exit"
+            failure_records = [
+                record for lane in lanes for record in lane["records"]
+            ]
+            failure_total = time.monotonic() - run_started
+            failure_resets = sum(lane["resets_seconds"] for lane in lanes)
+            failure_invocations = sum(
+                lane["invocation_seconds"] for lane in lanes
+            )
+            failure_xctest = sum(lane["xctest_seconds"] for lane in lanes)
+            failure_critical = max(
+                (lane["elapsed_seconds"] for lane in lanes), default=0.0
+            )
+            failure_overhead = sum(
+                float(record["elapsed_seconds"])
+                - (
+                    float(record["xctest_seconds"])
+                    if record["xctest_seconds"] is not None
+                    else 0.0
+                )
+                for record in failure_records
+            )
+            evidence = build_evidence_document(
+                status=failure_status,
+                failures=[failure_message] + list(cleanup_errors),
+                complete=False,
+                total_seconds=failure_total,
+                resets_seconds=failure_resets,
+                invocations_seconds=failure_invocations,
+                xctest_seconds=failure_xctest,
+                critical_path_seconds=failure_critical,
+                process_overhead_seconds=failure_overhead,
+                xcresult_validation=0.0,
+            )
+            try:
+                ui_evidence.write_evidence(evidence_path, evidence)
+                evidence_written = True
+                print(
+                    f"UI evidence: {_display_path(evidence_path)}",
+                    flush=True,
+                )
+            except OSError as error:
+                cleanup_errors.append(
+                    f"Unable to write UI evidence {evidence_path}: {error}"
+                )
         if (
             (unresolved_children or unresolved_simulators or cleanup_errors)
             and partition_config is not None
         ):
             try:
-                ui_partition.remove_stale_report(partition_config["report_path"])
+                ui_partition.remove_stale_report(
+                    partition_config["report_path"],
+                    root=repository_root,
+                    lane_id=partition_config["id"],
+                )
             except Exception as error:
                 cleanup_errors.append(
                     f"could not remove partition report after cleanup failure: {error}"
@@ -5046,5 +5239,25 @@ def run(cancel_event=None):
         raise core_error
 
 
-if __name__ == "__main__":
+def main(argv=None):
+    args = sys.argv[1:] if argv is None else list(argv)
+    if args == ["--clear-canonical-partition-report"]:
+        try:
+            ui_partition.clear_stale_canonical_partition_report(os.environ)
+        except Exception as error:
+            print(f"ERROR: {error}", file=sys.stderr, flush=True)
+            return 1
+        return 0
+    if args:
+        print(
+            f"ERROR: unknown UI harness arguments: {args}",
+            file=sys.stderr,
+            flush=True,
+        )
+        return 2
     run()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
