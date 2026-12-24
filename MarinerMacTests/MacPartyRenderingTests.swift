@@ -210,10 +210,11 @@ private func macPartyCaptureLive(
 
     #expect(host.press(label: strings.party.leaveParty))
     try await macPartyWait("\(name) leave confirmation") {
-        host.accessibilitySnapshot().contains(strings.party.leaveConfirmTitle)
+        host.accessibilitySnapshotIncludingSheets()
+            .contains(strings.party.leaveConfirmTitle)
     }
     try await host.settle()
-    #expect(host.press(label: strings.party.leave))
+    #expect(host.pressInConfirmation(label: strings.party.leave))
     try await macPartyWait("\(name) closed") {
         closeBox.count == 1
     }

@@ -922,10 +922,11 @@ struct MacPartyLiveModelTests {
         try await host.settle()
         #expect(host.press(label: strings.party.leaveParty))
         try await macPartyWait("leave confirmation presented") {
-            host.accessibilitySnapshot().contains(strings.party.leaveConfirmTitle)
+            host.accessibilitySnapshotIncludingSheets()
+                .contains(strings.party.leaveConfirmTitle)
         }
         try await host.settle()
-        #expect(host.press(label: strings.party.leave))
+        #expect(host.pressInConfirmation(label: strings.party.leave))
         try await macPartyWait("leave confirmation dismissed before network resolve") {
             recorder.closeDeliveries == 1 && gate.hasStarted
         }
@@ -1637,10 +1638,11 @@ struct MacPartyLiveModelTests {
 
         #expect(host.press(label: strings.party.leaveParty))
         try await macPartyWait("leave confirmation shown from live chrome") {
-            host.accessibilitySnapshot().contains(strings.party.leaveConfirmTitle)
+            host.accessibilitySnapshotIncludingSheets()
+                .contains(strings.party.leaveConfirmTitle)
         }
         try await host.settle()
-        #expect(host.press(label: strings.party.leave))
+        #expect(host.pressInConfirmation(label: strings.party.leave))
         try await macPartyWait("confirmed leave closes the player") {
             recorder.closeDeliveries == 1
         }
@@ -1817,10 +1819,11 @@ struct MacPartyLiveModelTests {
 
         #expect(host.press(label: strings.party.leaveParty))
         try await macPartyWait("keyboard test leave confirmation") {
-            host.accessibilitySnapshot().contains(strings.party.leaveConfirmTitle)
+            host.accessibilitySnapshotIncludingSheets()
+                .contains(strings.party.leaveConfirmTitle)
         }
         try await host.settle()
-        #expect(host.press(label: strings.party.leave))
+        #expect(host.pressInConfirmation(label: strings.party.leave))
         try await macPartyWait("keyboard test closed") {
             recorder.closeDeliveries == 1
         }
