@@ -3,7 +3,25 @@ set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 ensure_xcode
 
-derived="$ROOT/.build/DerivedData"
+shared=0
+run_id=""
+if shared_plan_enabled ios-debug-sim; then
+  require_shared_run_id
+  run_id="${MARINER_VERIFY_RUN_ID:-}"
+  shared=1
+fi
+
+if [ "$shared" = 1 ]; then
+  # Shared with ios-test in the same scheduler run. The test derived data path
+  # keeps the CI xcresult location unchanged.
+  derived="$ROOT/.build/DerivedDataTests"
+  receipt="$(gate_receipt_path "$derived" ios-build)"
+  mkdir -p "$derived"
+  rm -f "$receipt" "$receipt.tmp"
+else
+  derived="$ROOT/.build/DerivedData"
+  receipt=""
+fi
 log="$LOGS/ios-build-xcodebuild.log"
 mkdir -p "$LOGS"
 
@@ -31,4 +49,8 @@ grep -q '\*\* BUILD SUCCEEDED \*\*' "$log" || {
   echo "ERROR: ios-build did not report BUILD SUCCEEDED" >&2
   exit 1
 }
+
+if [ "$shared" = 1 ]; then
+  write_gate_receipt "$receipt" ios-build "$run_id"
+fi
 echo "OK - iOS simulator build succeeded with no warnings"

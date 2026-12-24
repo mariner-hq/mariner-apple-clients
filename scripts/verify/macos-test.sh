@@ -5,12 +5,20 @@ ensure_xcode
 
 # Keep the ad hoc host outside protected checkout folders. A Desktop access
 # prompt can block XCTest before it connects. CI collects the in-tree bundle.
-derived="$HOME/Library/Developer/Xcode/DerivedData/MarinerMacTests-$(printf '%s' "$ROOT" | shasum -a 256 | cut -c1-16)"
 if [ "${GITHUB_ACTIONS:-}" = true ]; then
   derived="$ROOT/.build/DerivedDataMacTests"
+else
+  derived="$HOME/Library/Developer/Xcode/DerivedData/MarinerMacTests-$(printf '%s' "$ROOT" | shasum -a 256 | cut -c1-16)"
 fi
 log="$LOGS/macos-test-xcodebuild.log"
 mkdir -p "$LOGS"
+
+joint_shared=0
+if shared_plan_enabled mac-debug; then
+  require_shared_run_id
+  run_id="${MARINER_VERIFY_RUN_ID:-}"
+  joint_shared=1
+fi
 
 # Hosted accessibility assertions and interactions require an unlocked macOS
 # GUI session. Fail fast instead of silently omitting accessibility evidence.
@@ -38,6 +46,13 @@ case "$session_state" in
     echo "WARNING: unable to read macOS GUI session lock state; hosted tests still require accessibility evidence." >&2
     ;;
 esac
+
+if [ "$joint_shared" = 1 ]; then
+  receipt="$(gate_receipt_path "$derived" macos-build)"
+  if ! require_gate_receipt "$receipt" macos-build "$run_id" macos-test "$derived"; then
+    exit 1
+  fi
+fi
 
 echo "Hosted test DerivedData: $derived"
 if ! xcodebuild \

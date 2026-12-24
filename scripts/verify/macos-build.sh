@@ -3,7 +3,34 @@ set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 ensure_xcode
 
-derived="$ROOT/.build/DerivedDataMac"
+macos_test_derived() {
+  if [ "${GITHUB_ACTIONS:-}" = true ]; then
+    printf '%s\n' "$ROOT/.build/DerivedDataMacTests"
+  else
+    printf '%s\n' "$HOME/Library/Developer/Xcode/DerivedData/MarinerMacTests-$(printf '%s' "$ROOT" | shasum -a 256 | cut -c1-16)"
+  fi
+}
+
+shared=0
+run_id=""
+if shared_plan_enabled mac-debug; then
+  require_shared_run_id
+  run_id="${MARINER_VERIFY_RUN_ID:-}"
+  shared=1
+fi
+
+if [ "$shared" = 1 ]; then
+  # Shared with macos-test in the same scheduler run. This is the existing
+  # hosted-test path: outside protected checkout folders locally and in-tree
+  # under GitHub Actions for artifact collection.
+  derived="$(macos_test_derived)"
+  receipt="$(gate_receipt_path "$derived" macos-build)"
+  mkdir -p "$derived"
+  rm -f "$receipt" "$receipt.tmp"
+else
+  derived="$ROOT/.build/DerivedDataMac"
+  receipt=""
+fi
 log="$LOGS/macos-build-xcodebuild.log"
 mkdir -p "$LOGS"
 
@@ -77,4 +104,7 @@ for key in ("com.apple.security.app-sandbox", "com.apple.security.network.client
         raise SystemExit(1)
 PY
 
+if [ "$shared" = 1 ]; then
+  write_gate_receipt "$receipt" macos-build "$run_id"
+fi
 echo "OK - macOS Debug app built ad hoc signed with sandbox and network client entitlement, no warnings"

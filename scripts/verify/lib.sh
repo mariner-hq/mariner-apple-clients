@@ -55,6 +55,53 @@ require_swift_testing_summary() {
   fi
 }
 
+# Shared build-gate helpers. The scheduler sets MARINER_VERIFY_RUN_ID and
+# MARINER_SHARED_BUILD_PLAN only for planned producer/consumer pairs that it
+# runs under the declared dependency and lock.
+shared_plan_enabled() {
+  case ",${MARINER_SHARED_BUILD_PLAN:-}," in
+    *",$1,"*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+require_shared_run_id() {
+  local run_id="${MARINER_VERIFY_RUN_ID:-}"
+  case "$run_id" in
+    ""|*$'\n'*)
+      echo "ERROR: MARINER_SHARED_BUILD_PLAN requires a non-empty MARINER_VERIFY_RUN_ID" >&2
+      return 1
+      ;;
+  esac
+}
+
+gate_receipt_path() {
+  local derived="$1" gate="$2"
+  printf '%s\n' "$derived/.mariner-gate-receipt-$gate"
+}
+
+gate_receipt_matches() {
+  local file="$1" gate="$2" run="$3"
+  [ -f "$file" ] || return 1
+  [ "$(sed -n '1p' "$file")" = "gate=$gate" ] || return 1
+  [ "$(sed -n '2p' "$file")" = "run=$run" ] || return 1
+}
+
+write_gate_receipt() {
+  local file="$1" gate="$2" run="$3"
+  printf 'gate=%s\nrun=%s\n' "$gate" "$run" >"$file.tmp"
+  mv -f "$file.tmp" "$file"
+}
+
+require_gate_receipt() {
+  local file="$1" gate="$2" run="$3" consumer="$4" derived="$5"
+  if gate_receipt_matches "$file" "$gate" "$run"; then
+    return 0
+  fi
+  echo "ERROR: $consumer requires a valid $gate receipt for run $run; producer did not pass this run or receipt is stale; derived data retained at $derived" >&2
+  return 1
+}
+
 changed_paths() {
   local base="${1:-HEAD}"
   {
@@ -85,7 +132,15 @@ detect_scopes() {
         HAS_APP=1
         HAS_MAC=1
         ;;
-      Mariner/*|MarinerTests/*|MarinerUITests/*|scripts/verify/ui-test.sh|scripts/verify/ui_fixture.py|scripts/verify/PlaybackFixture.swift)
+      scripts/verify/test_build_gates.py)
+        HAS_APP=1
+        HAS_MAC=1
+        HAS_PROJECT=1
+        ;;
+      scripts/verify/test_coverage_harness.py)
+        HAS_KIT=1
+        ;;
+      Mariner/*|MarinerTests/*|MarinerUITests/*|scripts/verify/ui-test.sh|scripts/verify/ui_*.py|scripts/verify/PlaybackFixture.swift|scripts/verify/test_ui_harness.py|scripts/ci/ui_partitions.json)
         HAS_APP=1
         ;;
       MarinerMac/*|MarinerMacTests/*|scripts/verify/macos-build.sh|scripts/verify/macos-test.sh)
