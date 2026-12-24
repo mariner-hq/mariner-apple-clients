@@ -12,6 +12,66 @@ private final class MacPlayerFirstResponder: NSView {
     override var acceptsFirstResponder: Bool { true }
 }
 
+@MainActor
+private final class MacPlayerKeyWindowIsolation {
+    private struct State {
+        let window: NSWindow
+        let wasVisible: Bool
+        let wasKey: Bool
+        let wasMain: Bool
+        let firstResponder: NSResponder?
+    }
+
+    private var states: [State] = []
+
+    init() {
+        let app = NSApplication.shared
+        var seen = Set<ObjectIdentifier>()
+        for _ in 0..<8 {
+            guard let window = [app.keyWindow, app.mainWindow]
+                .compactMap({ $0 })
+                .first(where: { !seen.contains(ObjectIdentifier($0)) })
+            else { break }
+            seen.insert(ObjectIdentifier(window))
+            states.append(State(
+                window: window,
+                wasVisible: window.isVisible,
+                wasKey: window.isKeyWindow,
+                wasMain: window.isMainWindow,
+                firstResponder: window.firstResponder
+            ))
+            if window.isVisible {
+                window.orderOut(nil)
+            }
+        }
+    }
+
+    var isIsolated: Bool {
+        NSApplication.shared.keyWindow == nil
+            && NSApplication.shared.mainWindow == nil
+    }
+
+    func restore() {
+        for state in states.reversed() where state.wasVisible {
+            if !state.window.isVisible {
+                state.window.orderFrontRegardless()
+            }
+        }
+        for state in states.reversed() {
+            if state.wasMain {
+                state.window.makeMainWindow()
+            }
+            if state.wasKey {
+                state.window.makeKeyWindow()
+            }
+            if let responder = state.firstResponder,
+               state.window.firstResponder !== responder {
+                _ = state.window.makeFirstResponder(responder)
+            }
+        }
+    }
+}
+
 private final class MacPlayerTestCounter: @unchecked Sendable {
     private let lock = NSLock()
     private var count = 0
@@ -290,6 +350,9 @@ struct MacPlayerSystemAndInputTests {
 
     @Test("environment keys default to nil and route presentations stay distinct")
     func environmentAndRoute() throws {
+        let keyWindowIsolation = MacPlayerKeyWindowIsolation()
+        defer { keyWindowIsolation.restore() }
+        #expect(keyWindowIsolation.isIsolated)
         let defaults = EnvironmentValues()
         #expect(defaults.macPlay == nil)
         #expect(defaults.macPlayOffline == nil)
@@ -350,6 +413,9 @@ struct MacPlayerSystemAndInputTests {
 
     @Test("route dismissal and reset finish an adopted window controller")
     func routeCleanupRestoresWindow() throws {
+        let keyWindowIsolation = MacPlayerKeyWindowIsolation()
+        defer { keyWindowIsolation.restore() }
+        #expect(keyWindowIsolation.isIsolated)
         let window = NSWindow(
             contentRect: NSRect(x: -20000, y: -20000, width: 640, height: 360),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
