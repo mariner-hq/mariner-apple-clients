@@ -1798,6 +1798,21 @@ class PermissionErrorCleanupTests(unittest.TestCase):
         )
         return process, pids
 
+    def test_process_group_lookup_tracks_child_after_leader_exits(self):
+        with subprocess.Popen(
+            ["sh", "-c", "sleep 15 & echo $!"],
+            start_new_session=True, stdout=subprocess.PIPE, text=True,
+        ) as leader:
+            child = int(leader.stdout.readline())
+            try:
+                self.assertEqual(leader.wait(timeout=5), 0)
+                self.assertEqual(ui_fixture._ps_owned_group_members(leader.pid), [child])
+            finally:
+                if os.getpgid(child) == leader.pid:
+                    os.kill(child, signal.SIGKILL)
+            self.assertTrue(wait_until_not_alive(child))
+            self.assertEqual(ui_fixture._ps_owned_group_members(leader.pid), [])
+
     def test_killpg_permission_error_proves_ownership_and_terminates_group(self):
         with tempfile.TemporaryDirectory() as temp:
             process, pids = self.start_group_with_child(temp)

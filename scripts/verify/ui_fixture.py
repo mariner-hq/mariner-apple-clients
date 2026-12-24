@@ -3246,9 +3246,15 @@ def write_run_receipt_atomic(path, run_id, cleanup_confirmed,
 
 def _ps_owned_group_members(pgid):
     """List live non-zombie members of an owned process group via ps."""
+    selection = ["-ax"]
+    if sys.platform == "darwin":
+        # Darwin ps combines selectors. Include this inspector so an empty
+        # group still yields success; the group check below filters it out.
+        # Avoid piping every simulator service through the cleanup deadline.
+        selection = ["-g", str(pgid), "-p", str(os.getpid())]
     try:
         completed = subprocess.run(
-            ["ps", "-axo", "pid=,pgid=,stat="],
+            ["ps", *selection, "-o", "pid=,pgid=,stat="],
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             text=True,

@@ -1628,7 +1628,7 @@ struct MacShellSmokeTests {
         }
         try await macSmokeSettle(host)
 
-        #expect(log.requests.count == 6)
+        #expect(log.requests.count == 6, "Sign-in requests: \(log.requests.map(\.path))")
         let loginRequest = try #require(
             log.first(path: "/api/v1/auth/login", method: "POST")
         )
@@ -1689,7 +1689,7 @@ struct MacShellSmokeTests {
         #expect(model.theme.isBootSettled == false)
         #expect(model.language.profileLanguage.isEmpty)
         #expect(model.language.current.locale == .en)
-        #expect(log.requests.count == 6)
+        #expect(log.requests.count == 6, "Requests at expiry: \(log.requests.map(\.path))")
 
         try await macSmokeSettle(host)
         try await macSmokeWait("expired-session sign-in accessibility") {
@@ -1703,7 +1703,7 @@ struct MacShellSmokeTests {
         #expect(signedOutAccessibility.contains(notice))
         #expect(!signedOutAccessibility.contains(strings.welcome("Grace Hopper")))
         #expect(!signedOutAccessibility.contains("The Long Voyage"))
-        #expect(log.requests.count == 6)
+        #expect(log.requests.count == 6, "Requests after expiry: \(log.requests.map(\.path))")
         #expect(host.frameSize == desktop)
         let signedOutBitmap = try host.bitmap()
         macSmokeAssertRendered(signedOutBitmap, size: desktop)
