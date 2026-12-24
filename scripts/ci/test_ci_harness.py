@@ -17,11 +17,14 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS_CI = ROOT / "scripts/ci"
-if str(SCRIPTS_CI) not in sys.path:
-    sys.path.insert(0, str(SCRIPTS_CI))
+SCRIPTS_VERIFY = ROOT / "scripts/verify"
+for script_path in (SCRIPTS_CI, SCRIPTS_VERIFY):
+    if str(script_path) not in sys.path:
+        sys.path.insert(0, str(script_path))
 
 import aggregate_evidence
 import run_lane
+import ui_partition
 import verify_manifest
 
 
@@ -1299,6 +1302,86 @@ class AggregateTests(AggregateMixin, unittest.TestCase):
         errors = self.errors_for(manifest, context, needs, download)
         self.assertTrue(any("missing UI report" in error for error in errors))
 
+    def test_ui_report_structural_drift_rejected_independently(self):
+        cases = (
+            (
+                "full_union",
+                lambda report: report.update(full_union_verified=False),
+                "full union",
+            ),
+            (
+                "schema_bool",
+                lambda report: report.update(schema=True),
+                "schema must be 1",
+            ),
+            (
+                "extra_key",
+                lambda report: report.update(extra=1),
+                "wrong keys",
+            ),
+            (
+                "partition",
+                lambda report: report.update(partition="ui-02"),
+                "does not match lane ui-01",
+            ),
+            (
+                "duplicate_enumerated",
+                lambda report: report.update(
+                    enumerated=["testAlpha", "testAlpha", "testBeta"]
+                ),
+                "duplicates",
+            ),
+        )
+        for label, mutate, expected in cases:
+            manifest, context, needs, download, _resolved, _ordered = (
+                self.build_evidence_tree()
+            )
+            report_path = (
+                download
+                / "verify-evidence-4242-3-ui-01/ci-evidence/ui-01/ui_partition_report.json"
+            )
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+            mutate(report)
+            report_path.write_text(
+                json.dumps(report, sort_keys=True) + "\n", encoding="utf-8"
+            )
+
+            def update_report_hash(evidence):
+                data = report_path.read_bytes()
+                evidence["ui_report"]["sha256"] = sha256_bytes(data)
+                evidence["ui_report"]["bytes"] = len(data)
+
+            self.mutate_evidence(download, "ui-01", update_report_hash)
+            errors = self.errors_for(manifest, context, needs, download)
+            joined = " ".join(errors).lower()
+            self.assertTrue(errors, label)
+            self.assertIn(expected.lower(), joined, label)
+
+        manifest, context, needs, download, _resolved, _ordered = (
+            self.build_evidence_tree()
+        )
+        report_path = (
+            download
+            / "verify-evidence-4242-3-ui-01/ci-evidence/ui-01/ui_partition_report.json"
+        )
+        report_path.write_text(
+            report_path.read_text(encoding="utf-8").replace(
+                '"schema": 1', '"schema": NaN', 1
+            ),
+            encoding="utf-8",
+        )
+
+        def update_nan_report_hash(evidence):
+            data = report_path.read_bytes()
+            evidence["ui_report"]["sha256"] = sha256_bytes(data)
+            evidence["ui_report"]["bytes"] = len(data)
+
+        self.mutate_evidence(download, "ui-01", update_nan_report_hash)
+        errors = self.errors_for(manifest, context, needs, download)
+        self.assertTrue(
+            any("invalid JSON constant" in error for error in errors), errors
+        )
+
     def test_malformed_unexpected_symlink_and_missing_needs_fail(self):
         manifest, context, needs, download, _resolved, _ordered = (
             self.build_evidence_tree()
@@ -1371,6 +1454,199 @@ class AggregateTests(AggregateMixin, unittest.TestCase):
         )
         self.assertTrue(any("missing evidence download" in e for e in errors))
         self.assertTrue(any("Re-run all jobs" in e for e in errors))
+
+
+class PartitionContractDriftTests(FixtureMixin, unittest.TestCase):
+    def test_real_manifest_is_equivalent_for_ci_and_ui_structural_loaders(self):
+        manifest = verify_manifest.load_manifest(
+            "scripts/ci/verify_manifest.json", ROOT
+        )
+        ui_manifest = ui_partition.load_partition_manifest(UI_MANIFEST)
+        live = verify_manifest.discover_ui_journeys(ROOT)
+        self.assertEqual(ui_manifest["schema"], 1)
+        self.assertEqual(
+            ui_manifest["partitions"],
+            [
+                {"id": partition["id"], "journeys": list(partition["journeys"])}
+                for partition in manifest["ui"]["partitions"]
+            ],
+        )
+        self.assertTrue(
+            ui_partition.validate_partition_manifest(ui_manifest, live)
+        )
+
+    def test_ci_manifest_validation_stays_stricter_than_ui_structural_loader(
+        self,
+    ):
+        ui_path = self.root / "scripts/ci/ui_partitions.json"
+        base_partitions = [
+            {"id": "ui-01", "journeys": ["testAlpha"]},
+            {"id": "ui-02", "journeys": ["testBeta", "testGamma"]},
+        ]
+        cases = {
+            "schema_bool": json.dumps(
+                {"schema": True, "partitions": base_partitions}
+            ),
+            "extra_top_key": json.dumps(
+                {"schema": 1, "partitions": base_partitions, "extra": 1}
+            ),
+            "extra_entry_key": json.dumps({
+                "schema": 1,
+                "partitions": [
+                    {"id": "ui-01", "journeys": ["testAlpha"], "note": "x"},
+                    {"id": "ui-02", "journeys": ["testBeta", "testGamma"]},
+                ],
+            }),
+            "whitespace_id": json.dumps({
+                "schema": 1,
+                "partitions": [
+                    {"id": " ui-01 ", "journeys": ["testAlpha"]},
+                    {"id": "ui-02", "journeys": ["testBeta", "testGamma"]},
+                ],
+            }),
+            "whitespace_journey": json.dumps({
+                "schema": 1,
+                "partitions": [
+                    {"id": "ui-01", "journeys": [" testAlpha "]},
+                    {"id": "ui-02", "journeys": ["testBeta", "testGamma"]},
+                ],
+            }),
+            "non_test_journey": json.dumps({
+                "schema": 1,
+                "partitions": [
+                    {"id": "ui-01", "journeys": ["notATest"]},
+                    {"id": "ui-02", "journeys": ["testBeta", "testGamma"]},
+                ],
+            }),
+            "duplicate_across_partitions": json.dumps({
+                "schema": 1,
+                "partitions": [
+                    {"id": "ui-01", "journeys": ["testAlpha"]},
+                    {"id": "ui-02", "journeys": ["testAlpha"]},
+                ],
+            }),
+            "reserved_lane_id": json.dumps({
+                "schema": 1,
+                "partitions": [
+                    {"id": "guards", "journeys": ["testAlpha"]},
+                ],
+            }),
+            "too_many_partitions": json.dumps({
+                "schema": 1,
+                "partitions": [
+                    {"id": f"ui-{index:02d}", "journeys": ["testAlpha"]}
+                    for index in range(1, 22)
+                ],
+            }),
+            "nan_constant": (
+                '{"schema": 1, "partitions": '
+                '[{"id": "ui-01", "journeys": ["testAlpha"]}], "extra": NaN}\n'
+            ),
+            "duplicate_json_key": (
+                '{"schema": 1, "schema": 1, "partitions": '
+                '[{"id": "ui-01", "journeys": ["testAlpha"]}, '
+                '{"id": "ui-02", "journeys": ["testBeta", "testGamma"]}]}\n'
+            ),
+        }
+        for label, raw in cases.items():
+            with self.subTest(label=label):
+                ui_path.write_text(raw, encoding="utf-8")
+                ui_partition.load_partition_manifest(ui_path)
+                with self.assertRaises(verify_manifest.ManifestError):
+                    self.load()
+
+    def test_ui_writer_report_accepted_by_ci_reader_when_contract_matches(
+        self,
+    ):
+        manifest = self.load()
+        resolved, _ordered = verify_manifest.resolve_lanes(manifest)
+        live = verify_manifest.discover_ui_journeys(self.root)
+        root = self.root.resolve()
+        report_path = (
+            root / ".build/ci-evidence/ui-01/ui_partition_report.json"
+        )
+        payload = ui_partition.write_partition_report(
+            report_path,
+            {"id": "ui-01"},
+            ["testAlpha"],
+            ["testAlpha"],
+            ["testAlpha"],
+            live,
+            True,
+            root=root,
+        )
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        self.assertEqual(report, payload)
+        self.assertIs(
+            verify_manifest.validate_ui_report(
+                report, resolved["ui-01"], live
+            ),
+            report,
+        )
+
+    def test_ui_writer_permissive_cases_rejected_by_ci_reader(self):
+        manifest = self.load()
+        resolved, _ordered = verify_manifest.resolve_lanes(manifest)
+        live = verify_manifest.discover_ui_journeys(self.root)
+        root = self.root.resolve()
+        cases = (
+            (
+                "ui-01",
+                ["notATest"],
+                ["notATest"],
+                ["notATest"],
+                ["notATest"],
+            ),
+            (
+                "ui-02",
+                ["testBeta"],
+                ["testBeta"],
+                ["testBeta"],
+                ["testBeta"],
+            ),
+            (
+                "ui-01",
+                ["testAlpha"],
+                ["testAlpha"],
+                ["testAlpha"],
+                ["testAlpha"],
+            ),
+            (
+                "ui-01",
+                ["testAlpha"],
+                ["testAlpha"],
+                ["testAlpha"],
+                live + ["testExtra"],
+            ),
+        )
+        for index, (partition, selected, executed, passed, enumerated) in enumerate(
+            cases
+        ):
+            with self.subTest(case=index):
+                report_path = (
+                    root
+                    / ".build/ci-evidence"
+                    / partition
+                    / "ui_partition_report.json"
+                )
+                payload = ui_partition.write_partition_report(
+                    report_path,
+                    {"id": partition},
+                    selected,
+                    executed,
+                    passed,
+                    enumerated,
+                    True,
+                    root=root,
+                )
+                self.assertEqual(
+                    json.loads(report_path.read_text(encoding="utf-8")),
+                    payload,
+                )
+                with self.assertRaises(verify_manifest.ManifestError):
+                    verify_manifest.validate_ui_report(
+                        payload, resolved[partition], live
+                    )
 
 
 class WorkflowInvariantTests(unittest.TestCase):
