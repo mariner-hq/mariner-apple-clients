@@ -1268,6 +1268,7 @@ final class SessionUITests: XCTestCase {
         let arabicDownloads = app.buttons["التنزيلات"]
         reveal(arabicDownloads, in: app, maxSwipes: 24)
         arabicDownloads.tap()
+        requireElement(app.navigationBars["التنزيلات"])
         let arabicPlay = app.buttons.matching(
             NSPredicate(format: "label CONTAINS 'Interstellar' AND label CONTAINS %@", "تشغيل")
         ).firstMatch
@@ -2745,7 +2746,8 @@ final class SessionUITests: XCTestCase {
         line: UInt = #line
     ) {
         for _ in 0..<maxSwipes {
-            if element.isHittable { return }
+            // Lazy rows may have no activation point until scrolled into view.
+            if element.exists, !element.frame.isEmpty, element.isHittable { return }
             app.swipeUp()
         }
         XCTAssertTrue(element.isHittable, "\(element)", file: file, line: line)
