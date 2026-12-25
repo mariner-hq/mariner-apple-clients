@@ -76,7 +76,10 @@ struct MacHomeView: View {
     }
 
     private var pollsPartyDiscovery: Bool {
-        guard let partyDiscovery else { return false }
+        // The outgoing Home can see a theme or sheet reset before it disappears.
+        guard let partyDiscovery, sessionStore?.isCurrent(session.client) == true else {
+            return false
+        }
         return PartyDiscoveryPolicy.homePolling(
             isVisible: isVisible,
             selectedTab: 0,

@@ -845,5 +845,14 @@ struct MacHomePartyPollingGatingTests {
         }
         try await Task.sleep(for: .milliseconds(150))
         #expect(log.count(path: "/api/v1/parties") == 4)
+
+        // Keep Home mounted while expiry dismisses a sheet, as during shell teardown.
+        model.sheetPresented = true
+        try await host.settle()
+        sessionStore.handleUnauthorized(for: session.client)
+        #expect(sessionStore.currentSession == nil)
+        model.sheetPresented = false
+        try await host.settle()
+        #expect(log.count(path: "/api/v1/parties") == 4)
     }
 }
